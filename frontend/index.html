@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="id">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#FAF9F7" />
+    <meta
+      name="description"
+      content="WArsip — sistem manajemen arsip dokumen & media dengan integrasi WhatsApp, visualisasi tree folder, dan dashboard analitik."
+    />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <title>WArsip — Arsip Digital Terintegrasi WhatsApp</title>
+    <script>
+      // Terapkan tema sebelum paint agar tidak ada flash (FOUC).
+      (function () {
+        try {
+          var stored = localStorage.getItem('warsip-theme');
+          var prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+          var dark = stored ? stored === 'dark' : prefersDark;
+          if (dark) document.documentElement.classList.add('dark');
+          document.documentElement.style.colorScheme = dark ? 'dark' : 'light';
+        } catch (error) {
+          /* localStorage bisa diblokir */
+        }
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.jsx"></script>
+  </body>
+</html>

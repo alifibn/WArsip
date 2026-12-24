@@ -1,0 +1,215 @@
+import { useEffect, useRef, useState } from 'react';
+import { ArrowLeft, Inbox, RefreshCw, Send } from 'lucide-react';
+import { useRealtime, useLiveRefresh, useSocketEvent } from '../../context/RealtimeContext';
+import { formatRelative, initials, WHATSAPP_STATUS_META } from '../../lib/format';
+import { useApiQuery } from '../../lib/useApi';
+import { cn } from '../../lib/cn';
+import { EmptyState } from '../ui/EmptyState';
+import { SkeletonList } from '../ui/Skeleton';
+import { Badge } from '../ui/Badge';
+import { ArchiveMediaDialog } from './ArchiveMediaDialog';
+import { MessageBubble } from './MessageBubble';
+
+export function ChatWorkspace() {
+  const { whatsapp } = useRealtime();
+  const [selectedChatId, setSelectedChatId] = useState(null);
+  const [archiveMessage, setArchiveMessage] = useState(null);
+  const bottomRef = useRef(null);
+
+  const chatsQuery = useApiQuery('/whatsapp/chats');
+  useLiveRefresh(['whatsapp:message', 'whatsapp:message:updated'], chatsQuery.refresh);
+  const chats = chatsQuery.data?.chats ?? [];
+
+  useEffect(() => {
+    if (!chats.length) {
+      setSelectedChatId(null);
+      return;
+    }
+    if (!selectedChatId || !chats.some((chat) => chat.id === selectedChatId)) {
+      setSelectedChatId(chats[0].id);
+    }
+  }, [chats, selectedChatId]);
+
+  const messagesUrl = selectedChatId ? `/whatsapp/chats/${selectedChatId}/messages?limit=200` : null;
+  const messagesQuery = useApiQuery(messagesUrl);
+
+  useSocketEvent('whatsapp:message', (payload) => {
+    if (payload?.chatId === selectedChatId) messagesQuery.refresh({ silent: true });
+  });
+  useSocketEvent('whatsapp:message:updated', (payload) => {
+    if (payload?.chatId === selectedChatId) messagesQuery.refresh({ silent: true });
+  });
+
+  const selectedChat = chats.find((chat) => chat.id === selectedChatId) || null;
+  const messages = messagesQuery.data?.messages ?? [];
+
+  useEffect(() => {
+    if (!messages.length) return;
+    bottomRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+  }, [messages.length, selectedChatId]);
+
+  const statusMeta = WHATSAPP_STATUS_META[whatsapp.status] || WHATSAPP_STATUS_META.disconnected;
+
+  return (
+    <>
+      <section className="flex min-h-[640px] overflow-hidden rounded-card border border-line bg-surface shadow-soft">
+        <div
+          className={cn(
+            'flex w-full flex-col border-line sm:w-[292px] sm:border-r',
+            selectedChatId ? 'hidden sm:flex' : 'flex',
+          )}
+        >
+          <div className="flex items-center justify-between gap-2 border-b border-line px-4 py-3.5">
+            <div>
+              <p className="font-mono text-[10px] uppercase tracking-[0.18em] text-faint">Chat masuk</p>
+              <h2 className="mt-0.5 text-sm font-semibold text-ink">Percakapan bot</h2>
+            </div>
+            <div className="flex items-center gap-2">
+              <span className="rounded-full border border-line bg-surface-muted px-2 py-0.5 font-mono text-[9px] text-faint">
+                {chats.length}
+              </span>
+              <button
+                type="button"
+                onClick={() => chatsQuery.refresh({ silent: true })}
+                className="rounded-md p-1.5 text-faint transition-colors hover:bg-surface-muted hover:text-ink"
+                aria-label="Muat ulang chat"
+              >
+                <RefreshCw size={13} className={chatsQuery.loading ? 'animate-spin' : ''} />
+              </button>
+            </div>
+          </div>
+
+          <div className="flex-1 overflow-y-auto">
+            {chatsQuery.loading && !chatsQuery.data ? (
+              <SkeletonList rows={5} className="px-4 py-4" />
+            ) : chats.length === 0 ? (
+              <EmptyState
+                compact
+                icon={Inbox}
+                title="Belum ada chat"
+                description={
+                  whatsapp.status === 'connected'
+                    ? 'Kirim file ke nomor bot untuk memulai percakapan.'
+                    : 'Hubungkan WhatsApp lalu kirim file ke bot untuk melihat chat di sini.'
+                }
+                className="m-3 rounded-field border-0 bg-surface-muted/40"
+              />
+            ) : (
+              <ul className="divide-y divide-line/60">
+                {chats.map((chat) => (
+                  <li key={chat.id}>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedChatId(chat.id)}
+                      className={cn(
+                        'flex w-full items-start gap-3 px-4 py-3 text-left transition-colors',
+                        chat.id === selectedChatId ? 'bg-accent-soft/70' : 'hover:bg-surface-muted/60',
+                      )}
+                    >
+                      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-line bg-surface text-[11px] font-semibold text-ink-soft">
+                        {initials(chat.name)}
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <p className="truncate text-xs font-semibold text-ink">{chat.name}</p>
+                          <span className="shrink-0 font-mono text-[9px] text-faint">
+                            {formatRelative(chat.lastMessageAt)}
+                          </span>
+                        </div>
+                        <p className="mt-0.5 line-clamp-1 text-[11px] text-muted">
+                          {chat.lastMessage || 'Belum ada pesan'}
+                        </p>
+                        {chat.phone ? <p className="mt-0.5 font-mono text-[9px] text-faint">+{chat.phone}</p> : null}
+                      </div>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </div>
+
+        <div className={cn('min-w-0 flex-1 flex-col', selectedChatId ? 'flex' : 'hidden sm:flex')}>
+          {selectedChat ? (
+            <>
+              <div className="flex items-center gap-3 border-b border-line px-4 py-3">
+                <button
+                  type="button"
+                  onClick={() => setSelectedChatId(null)}
+                  className="rounded-md p-1.5 text-faint transition-colors hover:bg-surface-muted hover:text-ink sm:hidden"
+                  aria-label="Kembali ke daftar chat"
+                >
+                  <ArrowLeft size={16} />
+                </button>
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-line bg-surface-muted text-[11px] font-semibold text-ink-soft">
+                  {initials(selectedChat.name)}
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm font-semibold text-ink">{selectedChat.name}</p>
+                  <p className="truncate font-mono text-[10px] text-faint">
+                    {selectedChat.phone ? `+${selectedChat.phone}` : selectedChat.jid}
+                  </p>
+                </div>
+                <Badge tone={whatsapp.status === 'connected' ? 'success' : 'neutral'} dot>
+                  {statusMeta.label}
+                </Badge>
+              </div>
+
+              <div className="flex-1 space-y-3 overflow-y-auto bg-surface-muted/20 px-4 py-4">
+                {messagesQuery.error ? (
+                  <p className="rounded-field border border-danger/25 bg-danger-soft px-3 py-2 text-[11px] text-danger">
+                    {messagesQuery.error}
+                  </p>
+                ) : null}
+                {messagesQuery.loading && !messagesQuery.data ? (
+                  <SkeletonList rows={5} />
+                ) : messages.length === 0 ? (
+                  <EmptyState
+                    compact
+                    icon={Inbox}
+                    title="Belum ada pesan"
+                    description="Balasan bot dan pesan masuk akan tampil di sini secara real-time."
+                    className="rounded-field border-0 bg-surface-muted/40"
+                  />
+                ) : (
+                  messages.map((message) => (
+                    <MessageBubble key={message.id} message={message} onArchive={setArchiveMessage} />
+                  ))
+                )}
+                <div ref={bottomRef} />
+              </div>
+
+              <div className="flex items-center gap-2 border-t border-line px-4 py-2.5">
+                <span className="flex h-8 flex-1 items-center rounded-full border border-dashed border-line bg-surface px-3 font-mono text-[9px] uppercase tracking-[0.1em] text-faint">
+                  Bot membalas otomatis · dashboard hanya memantau
+                </span>
+                <span className="flex h-8 w-8 items-center justify-center rounded-full border border-line text-faint">
+                  <Send size={12} />
+                </span>
+              </div>
+            </>
+          ) : (
+            <div className="flex flex-1 items-center justify-center p-6">
+              <EmptyState
+                icon={Inbox}
+                title="Pilih percakapan"
+                description="Pilih chat di samping untuk melihat pesan, media, dan tombol arsip ulang."
+                className="border-0 bg-transparent"
+              />
+            </div>
+          )}
+        </div>
+      </section>
+
+      <ArchiveMediaDialog
+        message={archiveMessage}
+        open={Boolean(archiveMessage)}
+        onClose={() => setArchiveMessage(null)}
+        onSaved={() => {
+          messagesQuery.refresh({ silent: true });
+          chatsQuery.refresh({ silent: true });
+        }}
+      />
+    </>
+  );
+}

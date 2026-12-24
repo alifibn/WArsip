@@ -1,0 +1,197 @@
+@import 'tailwindcss';
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* ------------------------------------------------------------------
+   Token tema "Neutral Elegance"
+   Light: off-white hangat · Dark: obsidian charcoal
+------------------------------------------------------------------ */
+@theme {
+  --font-sans: 'Plus Jakarta Sans Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-mono: 'JetBrains Mono Variable', ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --color-bg: #faf9f7;
+  --color-surface: #ffffff;
+  --color-surface-muted: #f4f2ed;
+  --color-elevated: #ffffff;
+  --color-line: #e5e2dc;
+  --color-line-strong: #d5d0c6;
+  --color-tree: #cfc9be;
+  --color-ink: #1c1b18;
+  --color-ink-soft: #38352e;
+  --color-muted: #6b6760;
+  --color-faint: #9a958c;
+  --color-accent: #2e564b;
+  --color-accent-deep: #1f3a34;
+  --color-accent-soft: #ebf1ee;
+  --color-accent-ink: #faf9f6;
+  --color-danger: #a23b32;
+  --color-danger-soft: #f8eae6;
+  --color-warning: #8a6a2f;
+  --color-warning-soft: #f6eedb;
+  --color-success: #2f6b4f;
+  --color-success-soft: #e6f0ea;
+
+  --radius-card: 16px;
+  --radius-panel: 20px;
+  --radius-field: 10px;
+
+  --shadow-soft: 0 1px 2px rgba(28, 27, 24, 0.04), 0 10px 30px -24px rgba(28, 27, 24, 0.28);
+  --shadow-lift: 0 2px 6px rgba(28, 27, 24, 0.05), 0 28px 60px -32px rgba(28, 27, 24, 0.38);
+  --shadow-inset: inset 0 1px 0 rgba(255, 255, 255, 0.65);
+}
+
+.dark {
+  --color-bg: #111110;
+  --color-surface: #191917;
+  --color-surface-muted: #201f1c;
+  --color-elevated: #1d1d1a;
+  --color-line: #2a2926;
+  --color-line-strong: #3a3833;
+  --color-tree: #3b3934;
+  --color-ink: #f2f0eb;
+  --color-ink-soft: #ddd9d1;
+  --color-muted: #9a968e;
+  --color-faint: #726e67;
+  --color-accent: #2a5448;
+  --color-accent-deep: #1d2926;
+  --color-accent-soft: #1e2b27;
+  --color-accent-ink: #f4f2ec;
+  --color-danger: #d07a6e;
+  --color-danger-soft: #2e211f;
+  --color-warning: #c7a567;
+  --color-warning-soft: #2b2418;
+  --color-success: #74a98b;
+  --color-success-soft: #1e2a24;
+
+  --shadow-soft: 0 1px 2px rgba(0, 0, 0, 0.35), 0 12px 30px -24px rgba(0, 0, 0, 0.7);
+  --shadow-lift: 0 2px 8px rgba(0, 0, 0, 0.4), 0 32px 64px -32px rgba(0, 0, 0, 0.8);
+  --shadow-inset: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+}
+
+@utility bg-accent-gradient {
+  background-image: linear-gradient(135deg, var(--color-accent-deep) 0%, var(--color-accent) 100%);
+}
+
+@utility bg-accent-gradient-soft {
+  background-image: linear-gradient(135deg, color-mix(in srgb, var(--color-accent) 10%, transparent), color-mix(in srgb, var(--color-accent) 3%, transparent));
+}
+
+@utility bg-grid-lines {
+  background-image:
+    linear-gradient(to right, rgba(250, 249, 247, 0.055) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(250, 249, 247, 0.055) 1px, transparent 1px);
+  background-size: 46px 46px;
+}
+
+@layer base {
+  * {
+    border-color: var(--color-line);
+  }
+
+  html {
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+    scroll-behavior: smooth;
+  }
+
+  body {
+    margin: 0;
+    min-height: 100vh;
+    background-color: var(--color-bg);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    font-feature-settings: 'cv11', 'ss01';
+    letter-spacing: -0.006em;
+  }
+
+  ::selection {
+    background: color-mix(in srgb, var(--color-accent) 26%, transparent);
+  }
+
+  :where(button, a, input, select, textarea, [tabindex]):focus-visible {
+    outline: 2px solid color-mix(in srgb, var(--color-accent) 55%, transparent);
+    outline-offset: 2px;
+  }
+
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--color-line-strong) transparent;
+  }
+
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background: var(--color-line-strong);
+    border-radius: 999px;
+    border: 3px solid transparent;
+    background-clip: content-box;
+  }
+}
+
+/* ------------------------------------------------------------------
+   Animasi mikro & helper visual
+------------------------------------------------------------------ */
+@keyframes warsip-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes warsip-rise {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes warsip-scale-in {
+  from { opacity: 0; transform: translateY(8px) scale(0.985); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes warsip-shimmer {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+
+@keyframes warsip-pulse-soft {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.45; }
+}
+
+.animate-fade-in { animation: warsip-fade-in 0.22s ease-out both; }
+.animate-rise { animation: warsip-rise 0.32s cubic-bezier(0.22, 1, 0.36, 1) both; }
+.animate-scale-in { animation: warsip-scale-in 0.24s cubic-bezier(0.22, 1, 0.36, 1) both; }
+.animate-pulse-soft { animation: warsip-pulse-soft 1.8s ease-in-out infinite; }
+
+.skeleton {
+  background-image: linear-gradient(
+    100deg,
+    var(--color-surface-muted) 20%,
+    color-mix(in srgb, var(--color-surface-muted) 55%, var(--color-surface)) 40%,
+    var(--color-surface-muted) 60%
+  );
+  background-size: 200% 100%;
+  animation: warsip-shimmer 1.5s linear infinite;
+}
+
+.scrollbar-none {
+  scrollbar-width: none;
+}
+.scrollbar-none::-webkit-scrollbar {
+  display: none;
+}
+
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Latar panel login */
+.login-panel {
+  background-color: var(--color-accent-deep);
+  background-image:
+    radial-gradient(1200px 600px at 15% 10%, rgba(74, 122, 108, 0.38), transparent 55%),
+    radial-gradient(900px 500px at 90% 90%, rgba(46, 86, 75, 0.55), transparent 60%),
+    linear-gradient(135deg, #16241f 0%, #1f3a34 55%, #24453c 100%);
+}

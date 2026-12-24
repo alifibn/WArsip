@@ -1,0 +1,551 @@
+import fs from 'node:fs';
+import fsp from 'node:fs/promises';
+import path from 'node:path';
+import { MAX_FOLDER_DEPTH } from '../config/env.js';
+import { execute, query, queryOne } from '../db/pool.js';
+import { emitEvent } from '../realtime/socket.js';
+import { badRequest, conflict, notFound } from '../utils/errors.js';
+import { sanitizeName, storagePath, thumbnailPath } from '../utils/paths.js';
+import { logActivity } from './activityService.js';
+
+/**
+ * Muat seluruh kategori & folder lalu bangun indeks path dalam memori.
+ * Path selalu diturunkan dari hierarki DB (tidak disimpan ganda di DB).
+ */
+export async function loadDirectoryIndex() {
+  const categories = await query(
+    'SELECT id, name, description, created_at AS createdAt FROM categories ORDER BY name ASC',
+  );
+  const folders = await query(
+    'SELECT id, category_id AS categoryId, parent_id AS parentId, name, created_at AS createdAt FROM folders ORDER BY name ASC',
+  );
+
+  const categoryById = new Map(categories.map((c) => [c.id, c]));
+  const folderById = new Map(folders.map((f) => [f.id, f]));
+  const childrenByParent = new Map();
+  const childrenByFolder = new Map();
+
+  for (const folder of folders) {
+    const parentKey = `${folder.categoryId}:${folder.parentId ?? 'root'}`;
+    if (!childrenByParent.has(parentKey)) childrenByParent.set(parentKey, []);
+    childrenByParent.get(parentKey).push(folder);
+    if (folder.parentId) {
+      if (!childrenByFolder.has(folder.parentId)) childrenByFolder.set(folder.parentId, []);
+      childrenByFolder.get(folder.parentId).push(folder);
+    }
+  }
+
+  const entries = new Map();
+  const resolveEntry = (folderId, guard = new Set()) => {
+    const cached = entries.get(folderId);
+    if (cached) return cached;
+    const folder = folderById.get(folderId);
+    if (!folder) throw notFound('Folder tidak ditemukan');
+    if (guard.has(folderId)) throw badRequest('Struktur folder tidak valid (siklus terdeteksi)');
+    guard.add(folderId);
+    const category = categoryById.get(folder.categoryId);
+    if (!category) throw notFound('Kategori folder tidak ditemukan');
+    const parentEntry = folder.parentId ? resolveEntry(folder.parentId, guard) : null;
+    const names = parentEntry ? [...parentEntry.names, folder.name] : [folder.name];
+    const entry = {
+      ...folder,
+      names,
+      depth: names.length,
+      path: `/${category.name}/${names.join('/')}`,
+      categoryName: category.name,
+    };
+    entries.set(folderId, entry);
+    return entry;
+  };
+  for (const folder of folders) resolveEntry(folder.id);
+
+  function getCategory(categoryId) {
+    const category = categoryById.get(Number(categoryId));
+    if (!category) throw notFound('Kategori tidak ditemukan');
+    return category;
+  }
+  function getFolder(folderId) {
+    const entry = entries.get(Number(folderId));
+    if (!entry) throw notFound('Folder tidak ditemukan');
+    return entry;
+  }
+  function rootChildren(categoryId) {
+    return childrenByParent.get(`${Number(categoryId)}:root`) || [];
+  }
+  function childFolders(folderId) {
+    return childrenByFolder.get(Number(folderId)) || [];
+  }
+  function descendantFolderIds(folderId) {
+    const result = [];
+    const stack = [Number(folderId)];
+    while (stack.length) {
+      const current = stack.pop();
+      result.push(current);
+      for (const child of childFolders(current)) stack.push(child.id);
+    }
+    return result;
+  }
+  function directorySegments({ categoryId, folderId = null }) {
+    const category = getCategory(categoryId);
+    if (folderId === null || folderId === undefined) {
+      return { category, folder: null, segments: [category.name], path: `/${category.name}` };
+    }
+    const folder = getFolder(folderId);
+    if (folder.categoryId !== category.id) {
+      throw badRequest('Folder tidak berada dalam kategori yang dipilih');
+    }
+    return { category, folder, segments: [category.name, ...folder.names], path: folder.path };
+  }
+
+  return {
+    categories,
+    folders,
+    categoryById,
+    folderById,
+    entries,
+    getCategory,
+    getFolder,
+    rootChildren,
+    childFolders,
+    descendantFolderIds,
+    directorySegments,
+  };
+}
+
+function resolveParent(index, categoryId, parentId) {
+  const category = index.getCategory(categoryId);
+  if (parentId === null || parentId === undefined) return { category, parent: null };
+  const parent = index.getFolder(parentId);
+  if (parent.categoryId !== category.id) {
+    throw badRequest('Folder induk tidak berada dalam kategori yang dipilih');
+  }
+  return { category, parent };
+}
+
+function sqlPlaceholders(count) {
+  return Array.from({ length: count }, () => '?').join(', ');
+}
+
+async function cleanupThumbnails(fileNames = []) {
+  for (const name of fileNames) {
+    if (!name) continue;
+    try {
+      await fsp.rm(thumbnailPath(name), { force: true });
+    } catch {
+      /* thumbnail mungkin sudah tidak ada */
+    }
+  }
+}
+
+// ------------------------------------------------------------------
+// KATEGORI
+// ------------------------------------------------------------------
+
+export async function createCategory({ name, description = null, actor = 'admin', createdAt = null }) {
+  const cleanName = sanitizeName(name, { label: 'Nama kategori', maxLength: 80 });
+  const existing = await queryOne('SELECT id FROM categories WHERE name = ?', [cleanName]);
+  if (existing) throw conflict(`Kategori "${cleanName}" sudah ada`);
+
+  const cleanDescription =
+    description === null || description === undefined ? null : String(description).trim().slice(0, 255) || null;
+
+  const result = createdAt
+    ? await execute('INSERT INTO categories (name, description, created_at, updated_at) VALUES (?, ?, ?, ?)', [
+        cleanName,
+        cleanDescription,
+        createdAt,
+        createdAt,
+      ])
+    : await execute('INSERT INTO categories (name, description) VALUES (?, ?)', [cleanName, cleanDescription]);
+
+  fs.mkdirSync(storagePath(cleanName), { recursive: true });
+
+  const category = { id: result.insertId, name: cleanName, description: cleanDescription };
+  await logActivity({
+    type: 'category_created',
+    title: `Kategori dibuat: ${cleanName}`,
+    description: cleanDescription,
+    actor,
+    meta: { categoryId: category.id },
+    createdAt,
+  });
+  emitEvent('archive:updated', { action: 'category:created', categoryId: category.id });
+  return category;
+}
+
+export async function updateCategory({ id, name, description, actor = 'admin' }) {
+  const index = await loadDirectoryIndex();
+  const category = index.getCategory(id);
+
+  const newName = name !== undefined ? sanitizeName(name, { label: 'Nama kategori', maxLength: 80 }) : category.name;
+  let newDescription = category.description ?? null;
+  if (description !== undefined) {
+    newDescription = description === null ? null : String(description).trim().slice(0, 255) || null;
+  }
+
+  const renamed = newName !== category.name;
+  if (renamed) {
+    const duplicate = await queryOne('SELECT id FROM categories WHERE name = ? AND id <> ?', [newName, category.id]);
+    if (duplicate) throw conflict(`Kategori "${newName}" sudah ada`);
+  }
+
+  const oldDir = storagePath(category.name);
+  const newDir = storagePath(newName);
+  let dirRenamed = false;
+  if (renamed && fs.existsSync(oldDir)) {
+    if (fs.existsSync(newDir)) throw conflict('Folder kategori dengan nama baru sudah ada di penyimpanan');
+    await fsp.rename(oldDir, newDir);
+    dirRenamed = true;
+  }
+
+  try {
+    await execute('UPDATE categories SET name = ?, description = ? WHERE id = ?', [
+      newName,
+      newDescription,
+      category.id,
+    ]);
+    if (renamed) {
+      await execute(
+        `UPDATE files SET relative_path = CONCAT(?, SUBSTRING(relative_path, CHAR_LENGTH(?) + 1))
+         WHERE category_id = ?`,
+        [`${newName}/`, `${category.name}/`, category.id],
+      );
+    }
+  } catch (error) {
+    if (renamed) {
+      try {
+        await execute('UPDATE categories SET name = ?, description = ? WHERE id = ?', [
+          category.name,
+          category.description ?? null,
+          category.id,
+        ]);
+      } catch {
+        /* upaya rollback terbaik */
+      }
+      if (dirRenamed) {
+        try {
+          await fsp.rename(newDir, oldDir);
+        } catch {
+          /* upaya rollback terbaik */
+        }
+      }
+    }
+    throw error;
+  }
+
+  const changed = renamed || newDescription !== (category.description ?? null);
+  if (changed) {
+    await logActivity({
+      type: renamed ? 'category_renamed' : 'category_updated',
+      title: renamed ? `Kategori diganti nama: ${category.name} → ${newName}` : `Kategori diperbarui: ${newName}`,
+      actor,
+      meta: { categoryId: category.id },
+    });
+    emitEvent('archive:updated', { action: 'category:updated', categoryId: category.id });
+  }
+  return { id: category.id, name: newName, description: newDescription };
+}
+
+export async function deleteCategory({ id, actor = 'admin' }) {
+  const index = await loadDirectoryIndex();
+  const category = index.getCategory(id);
+  const files = await query('SELECT id, thumbnail_file FROM files WHERE category_id = ?', [category.id]);
+  const folderCount = index.folders.filter((folder) => folder.categoryId === category.id).length;
+
+  await fsp.rm(storagePath(category.name), { recursive: true, force: true });
+  await execute('DELETE FROM categories WHERE id = ?', [category.id]);
+  await cleanupThumbnails(files.map((file) => file.thumbnail_file));
+
+  await logActivity({
+    type: 'category_deleted',
+    title: `Kategori dihapus: ${category.name}`,
+    description: `${files.length} file dan ${folderCount} folder ikut dihapus`,
+    actor,
+    meta: { categoryId: category.id, files: files.length, folders: folderCount },
+  });
+  emitEvent('archive:updated', { action: 'category:deleted', categoryId: category.id });
+  return { id: category.id, name: category.name, deletedFiles: files.length, deletedFolders: folderCount };
+}
+
+// ------------------------------------------------------------------
+// FOLDER
+// ------------------------------------------------------------------
+
+export async function createFolder({ categoryId, parentId = null, name, actor = 'admin', createdAt = null }) {
+  const index = await loadDirectoryIndex();
+  const { category, parent } = resolveParent(index, categoryId, parentId);
+  const cleanName = sanitizeName(name, { label: 'Nama folder', maxLength: 80 });
+  const depth = (parent ? parent.depth : 0) + 1;
+  if (depth > MAX_FOLDER_DEPTH) throw badRequest(`Kedalaman folder maksimal ${MAX_FOLDER_DEPTH} tingkat`);
+
+  const duplicate = await queryOne(
+    'SELECT id FROM folders WHERE category_id = ? AND parent_id <=> ? AND name = ?',
+    [category.id, parentId ?? null, cleanName],
+  );
+  if (duplicate) throw conflict(`Folder "${cleanName}" sudah ada di lokasi ini`);
+
+  const names = [...(parent ? parent.names : []), cleanName];
+  fs.mkdirSync(storagePath(category.name, ...names), { recursive: true });
+
+  const result = createdAt
+    ? await execute(
+        'INSERT INTO folders (category_id, parent_id, name, created_at, updated_at) VALUES (?, ?, ?, ?, ?)',
+        [category.id, parentId ?? null, cleanName, createdAt, createdAt],
+      )
+    : await execute('INSERT INTO folders (category_id, parent_id, name) VALUES (?, ?, ?)', [
+        category.id,
+        parentId ?? null,
+        cleanName,
+      ]);
+
+  const folder = {
+    id: result.insertId,
+    categoryId: category.id,
+    parentId: parentId ?? null,
+    name: cleanName,
+    path: `/${category.name}/${names.join('/')}`,
+  };
+  if (!createdAt) {
+    await logActivity({
+      type: 'folder_created',
+      title: `Folder dibuat: ${folder.path}`,
+      actor,
+      meta: { folderId: folder.id, categoryId: category.id },
+    });
+  }
+  emitEvent('archive:updated', { action: 'folder:created', folderId: folder.id, categoryId: category.id });
+  return folder;
+}
+
+/** Buat folder bertingkat dari path (dipakai bot `/newfolder`). Folder yang sudah ada dipakai ulang. */
+export async function createFolderByPath({ categoryName, segments, actor = 'admin' }) {
+  const cleanSegments = segments.map((segment) => sanitizeName(segment, { label: 'Nama folder', maxLength: 80 }));
+  if (!cleanSegments.length) throw badRequest('Nama folder wajib diisi');
+
+  const index = await loadDirectoryIndex();
+  const category = index.categories.find(
+    (item) => item.name.toLowerCase() === String(categoryName || '').trim().toLowerCase(),
+  );
+  if (!category) throw notFound(`Kategori "${categoryName}" tidak ditemukan`);
+
+  let parentId = null;
+  let lastId = null;
+  for (const name of cleanSegments) {
+    const existing = await queryOne(
+      'SELECT id FROM folders WHERE category_id = ? AND parent_id <=> ? AND name = ?',
+      [category.id, parentId, name],
+    );
+    if (existing) {
+      parentId = existing.id;
+      lastId = existing.id;
+      continue;
+    }
+    const created = await createFolder({ categoryId: category.id, parentId, name, actor });
+    parentId = created.id;
+    lastId = created.id;
+  }
+
+  const finalIndex = await loadDirectoryIndex();
+  const entry = finalIndex.getFolder(lastId);
+  return { id: entry.id, name: entry.name, path: entry.path, categoryId: entry.categoryId, categoryName: entry.categoryName };
+}
+
+export async function updateFolder({ id, name, actor = 'admin' }) {
+  const index = await loadDirectoryIndex();
+  const folder = index.getFolder(id);
+  const cleanName = sanitizeName(name, { label: 'Nama folder', maxLength: 80 });
+  if (cleanName === folder.name) return { ...folder };
+
+  const duplicate = await queryOne(
+    'SELECT id FROM folders WHERE category_id = ? AND parent_id <=> ? AND name = ? AND id <> ?',
+    [folder.categoryId, folder.parentId ?? null, cleanName, folder.id],
+  );
+  if (duplicate) throw conflict(`Folder "${cleanName}" sudah ada di lokasi ini`);
+
+  const oldNames = folder.names;
+  const newNames = [...oldNames.slice(0, -1), cleanName];
+  const oldAbs = storagePath(folder.categoryName, ...oldNames);
+  const newAbs = storagePath(folder.categoryName, ...newNames);
+  const oldPrefix = `${folder.categoryName}/${oldNames.join('/')}/`;
+  const newPrefix = `${folder.categoryName}/${newNames.join('/')}/`;
+  const subtreeIds = index.descendantFolderIds(folder.id);
+
+  let dirRenamed = false;
+  if (fs.existsSync(oldAbs)) {
+    if (fs.existsSync(newAbs)) throw conflict('Folder dengan nama baru sudah ada di penyimpanan');
+    await fsp.rename(oldAbs, newAbs);
+    dirRenamed = true;
+  }
+
+  try {
+    await execute('UPDATE folders SET name = ? WHERE id = ?', [cleanName, folder.id]);
+    await execute(
+      `UPDATE files SET relative_path = CONCAT(?, SUBSTRING(relative_path, CHAR_LENGTH(?) + 1))
+       WHERE folder_id IN (${sqlPlaceholders(subtreeIds.length)})`,
+      [newPrefix, oldPrefix, ...subtreeIds],
+    );
+  } catch (error) {
+    try {
+      await execute('UPDATE folders SET name = ? WHERE id = ?', [folder.name, folder.id]);
+    } catch {
+      /* upaya rollback terbaik */
+    }
+    if (dirRenamed) {
+      try {
+        await fsp.rename(newAbs, oldAbs);
+      } catch {
+        /* upaya rollback terbaik */
+      }
+    }
+    throw error;
+  }
+
+  const newPath = `/${newPrefix.slice(0, -1)}`;
+  await logActivity({
+    type: 'folder_renamed',
+    title: `Folder diganti nama: ${folder.path} → ${newPath}`,
+    actor,
+    meta: { folderId: folder.id, categoryId: folder.categoryId },
+  });
+  emitEvent('archive:updated', { action: 'folder:updated', folderId: folder.id, categoryId: folder.categoryId });
+  return { id: folder.id, categoryId: folder.categoryId, parentId: folder.parentId, name: cleanName, path: newPath };
+}
+
+export async function moveFolder({ id, targetCategoryId, targetParentId = null, actor = 'admin' }) {
+  const index = await loadDirectoryIndex();
+  const folder = index.getFolder(id);
+  const { category: targetCategory, parent: targetParent } = resolveParent(index, targetCategoryId, targetParentId);
+
+  if (folder.categoryId === targetCategory.id && (folder.parentId ?? null) === (targetParentId ?? null)) {
+    return { id: folder.id, categoryId: folder.categoryId, parentId: folder.parentId, name: folder.name, path: folder.path };
+  }
+  if (targetParent && targetParent.id === folder.id) {
+    throw badRequest('Folder tidak dapat dipindahkan ke dalam dirinya sendiri');
+  }
+  const subtreeIds = index.descendantFolderIds(folder.id);
+  if (targetParent && subtreeIds.includes(targetParent.id)) {
+    throw badRequest('Folder tidak dapat dipindahkan ke dalam subfoldernya sendiri');
+  }
+
+  const duplicate = await queryOne(
+    'SELECT id FROM folders WHERE category_id = ? AND parent_id <=> ? AND name = ? AND id <> ?',
+    [targetCategory.id, targetParentId ?? null, folder.name, folder.id],
+  );
+  if (duplicate) throw conflict(`Folder "${folder.name}" sudah ada di lokasi tujuan`);
+
+  const newDepth = (targetParent ? targetParent.depth : 0) + 1;
+  const maxSubtreeDepth = Math.max(...subtreeIds.map((folderId) => index.getFolder(folderId).depth));
+  if (maxSubtreeDepth + (newDepth - folder.depth) > MAX_FOLDER_DEPTH) {
+    throw badRequest(`Kedalaman folder maksimal ${MAX_FOLDER_DEPTH} tingkat`);
+  }
+
+  const oldNames = folder.names;
+  const newNames = [...(targetParent ? targetParent.names : []), folder.name];
+  const oldAbs = storagePath(folder.categoryName, ...oldNames);
+  const newAbs = storagePath(targetCategory.name, ...newNames);
+  const oldPrefix = `${folder.categoryName}/${oldNames.join('/')}/`;
+  const newPrefix = `${targetCategory.name}/${newNames.join('/')}/`;
+  const inClause = sqlPlaceholders(subtreeIds.length);
+
+  let dirMoved = false;
+  if (fs.existsSync(oldAbs)) {
+    if (fs.existsSync(newAbs)) throw conflict('Folder dengan nama sama sudah ada di penyimpanan tujuan');
+    await fsp.mkdir(path.dirname(newAbs), { recursive: true });
+    await fsp.rename(oldAbs, newAbs);
+    dirMoved = true;
+  }
+
+  try {
+    await execute('UPDATE folders SET category_id = ?, parent_id = ? WHERE id = ?', [
+      targetCategory.id,
+      targetParentId ?? null,
+      folder.id,
+    ]);
+    if (targetCategory.id !== folder.categoryId) {
+      await execute(`UPDATE folders SET category_id = ? WHERE id IN (${inClause})`, [
+        targetCategory.id,
+        ...subtreeIds,
+      ]);
+    }
+    await execute(
+      `UPDATE files SET category_id = ?, relative_path = CONCAT(?, SUBSTRING(relative_path, CHAR_LENGTH(?) + 1))
+       WHERE folder_id IN (${inClause})`,
+      [targetCategory.id, newPrefix, oldPrefix, ...subtreeIds],
+    );
+  } catch (error) {
+    try {
+      await execute('UPDATE folders SET category_id = ?, parent_id = ? WHERE id = ?', [
+        folder.categoryId,
+        folder.parentId ?? null,
+        folder.id,
+      ]);
+      if (targetCategory.id !== folder.categoryId) {
+        await execute(`UPDATE folders SET category_id = ? WHERE id IN (${inClause})`, [
+          folder.categoryId,
+          ...subtreeIds,
+        ]);
+      }
+      await execute(
+        `UPDATE files SET category_id = ?, relative_path = CONCAT(?, SUBSTRING(relative_path, CHAR_LENGTH(?) + 1))
+         WHERE folder_id IN (${inClause})`,
+        [folder.categoryId, oldPrefix, newPrefix, ...subtreeIds],
+      );
+    } catch {
+      /* upaya rollback terbaik */
+    }
+    if (dirMoved) {
+      try {
+        await fsp.rename(newAbs, oldAbs);
+      } catch {
+        /* upaya rollback terbaik */
+      }
+    }
+    throw error;
+  }
+
+  const newPath = `/${newPrefix.slice(0, -1)}`;
+  await logActivity({
+    type: 'folder_moved',
+    title: `Folder dipindahkan: ${folder.path} → ${newPath}`,
+    actor,
+    meta: { folderId: folder.id, categoryId: targetCategory.id },
+  });
+  emitEvent('archive:updated', { action: 'folder:moved', folderId: folder.id, categoryId: targetCategory.id });
+  return {
+    id: folder.id,
+    categoryId: targetCategory.id,
+    parentId: targetParentId ?? null,
+    name: folder.name,
+    path: newPath,
+  };
+}
+
+export async function deleteFolder({ id, actor = 'admin' }) {
+  const index = await loadDirectoryIndex();
+  const folder = index.getFolder(id);
+  const subtreeIds = index.descendantFolderIds(folder.id);
+  const files = await query(
+    `SELECT id, thumbnail_file FROM files WHERE folder_id IN (${sqlPlaceholders(subtreeIds.length)})`,
+    subtreeIds,
+  );
+
+  await fsp.rm(storagePath(folder.categoryName, ...folder.names), { recursive: true, force: true });
+  await execute('DELETE FROM folders WHERE id = ?', [folder.id]);
+  await cleanupThumbnails(files.map((file) => file.thumbnail_file));
+
+  await logActivity({
+    type: 'folder_deleted',
+    title: `Folder dihapus: ${folder.path}`,
+    description: `${files.length} file dan ${subtreeIds.length} folder ikut dihapus`,
+    actor,
+    meta: { folderId: folder.id, categoryId: folder.categoryId },
+  });
+  emitEvent('archive:updated', { action: 'folder:deleted', folderId: folder.id, categoryId: folder.categoryId });
+  return {
+    id: folder.id,
+    name: folder.name,
+    path: folder.path,
+    deletedFiles: files.length,
+    deletedFolders: subtreeIds.length,
+  };
+}

@@ -1,0 +1,122 @@
+import Fastify from 'fastify';
+import cors from '@fastify/cors';
+import cookie from '@fastify/cookie';
+import jwt from '@fastify/jwt';
+import rateLimit from '@fastify/rate-limit';
+import multipart from '@fastify/multipart';
+import { env } from './config/env.js';
+import { closePool, pingDatabase } from './db/pool.js';
+import { registerAuth } from './plugins/auth.js';
+import { closeSocket, initSocket } from './realtime/socket.js';
+import registerRoutes from './routes/index.js';
+import { initWhatsApp, shutdownWhatsApp } from './services/whatsapp/waManager.js';
+import { HttpError } from './utils/errors.js';
+import { ensureStorageDirs } from './utils/paths.js';
+
+async function buildServer() {
+  const fastify = Fastify({
+    logger: env.isProd
+      ? { level: env.logLevel }
+      : {
+          level: env.logLevel,
+          transport: {
+            target: 'pino-pretty',
+            options: { colorize: true, translateTime: 'HH:MM:ss', ignore: 'pid,hostname' },
+          },
+        },
+    bodyLimit: 2 * 1024 * 1024,
+  });
+
+  await fastify.register(cors, {
+    origin: [env.clientOrigin, 'http://localhost:8888', 'http://127.0.0.1:8888'],
+    credentials: true,
+    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+  });
+  await fastify.register(cookie);
+  // Batas global longgar; batas riil diterapkan per-request dari pengaturan bot.
+  await fastify.register(multipart, { limits: { fileSize: 500 * 1024 * 1024, files: 4 } });
+  await fastify.register(rateLimit, { global: false });
+
+  await registerAuth(fastify, jwt);
+
+  fastify.setErrorHandler((error, request, reply) => {
+    if (error instanceof HttpError) {
+      return reply.code(error.statusCode).send({ error: error.message, code: error.code });
+    }
+    if (error.validation) {
+      return reply.code(400).send({ error: 'Permintaan tidak valid', code: 'VALIDATION' });
+    }
+    if (error.statusCode === 429) {
+      return reply.code(429).send({ error: 'Terlalu banyak percobaan. Coba lagi sebentar.', code: 'RATE_LIMITED' });
+    }
+    if (error.statusCode && error.statusCode >= 400 && error.statusCode < 500) {
+      return reply
+        .code(error.statusCode)
+        .send({ error: error.message || 'Permintaan tidak valid', code: 'BAD_REQUEST' });
+    }
+    request.log.error(error);
+    return reply.code(500).send({ error: 'Terjadi kesalahan di server', code: 'INTERNAL_ERROR' });
+  });
+
+  fastify.setNotFoundHandler((request, reply) => {
+    reply.code(404).send({ error: 'Endpoint tidak ditemukan', code: 'NOT_FOUND' });
+  });
+
+  await fastify.register(registerRoutes, { prefix: '/api' });
+  return fastify;
+}
+
+async function main() {
+  ensureStorageDirs();
+  const fastify = await buildServer();
+
+  const dbPing = await pingDatabase();
+  if (!dbPing.ok) {
+    fastify.log.warn(
+      `MySQL belum dapat dihubungi (${dbPing.error || 'unknown'}). Jalankan MySQL lalu impor database/schema.sql.`,
+    );
+  }
+
+  initSocket(fastify);
+  await fastify.listen({ port: env.port, host: env.host });
+  initWhatsApp();
+
+  const base = `http://${env.host}:${env.port}`;
+  console.log('\n  WArsip backend siap');
+  console.log(`  API      : ${base}/api`);
+  console.log(`  Health   : ${base}/api/health`);
+  console.log(`  SocketIO : ${base}/socket.io`);
+  console.log(`  Storage  : ${env.storageRoot}`);
+  console.log(`  Admin    : ${env.adminUsername} (password dari .env)\n`);
+
+  let shuttingDown = false;
+  const shutdown = async (signal) => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    fastify.log.info(`Menerima ${signal}, mematikan server...`);
+    try {
+      await shutdownWhatsApp();
+    } catch {
+      /* ignore */
+    }
+    try {
+      await closeSocket();
+    } catch {
+      /* ignore */
+    }
+    try {
+      await fastify.close();
+    } catch {
+      /* ignore */
+    }
+    await closePool();
+    process.exit(0);
+  };
+  process.on('SIGINT', () => shutdown('SIGINT'));
+  process.on('SIGTERM', () => shutdown('SIGTERM'));
+}
+
+main().catch((error) => {
+  console.error('Gagal menjalankan server:', error);
+  process.exit(1);
+});

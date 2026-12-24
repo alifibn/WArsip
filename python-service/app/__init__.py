@@ -1,0 +1,1 @@
+"""WArsip — Python microservice package."""

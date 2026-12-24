@@ -78,7 +78,7 @@ Struktur **Perusahaan → Kategori → Subfolder → File** dengan **subfolder b
 ### 6. Neutral Elegance UI
 
 - **Light Mode**: off-white hangat `#FAF9F7`, kartu `#FFFFFF`, border `#E5E2DC`, teks `#1C1B18`, aksen sage/emerald `#1F3A34 → #2E564B`.
-- **Dark Mode**: obsidian `#111110`, kartu `#191917`, border `#2A2926`, teks ivory `#F2F0EB`, aksen `#2A5448 → #1D2926`.
+- **Dark Mode**: charcoal gelap `#111110`, kartu `#191917`, border `#2A2926`, teks ivory `#F2F0EB`, aksen `#2A5448 → #1D2926`.
 - Tema diterapkan sebelum paint (tanpa kedipan), tersimpan di `localStorage`.
 - Font utama **Lexend** (Google Fonts, `wght 100..900`) untuk seluruh teks UI: heading, body, tombol, input, select, modal, toast, tabel, sidebar, dan halaman login. **JetBrains Mono** hanya dipakai untuk garis pohon (`├──`, `└──`, `│`); angka & path memakai Lexend dengan `tabular-nums`.
 - Skeleton loading, toast minimalis, sidebar collapsible, modal & konfirmasi yang tenang.

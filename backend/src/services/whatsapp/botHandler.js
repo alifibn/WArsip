@@ -1,10 +1,17 @@
 import fsp from 'node:fs/promises';
 import pino from 'pino';
 import { downloadMediaMessage, getContentType } from '@whiskeysockets/baileys';
-import { execute } from '../../db/pool.js';
 import { emitEvent } from '../../realtime/socket.js';
-import { inboxPath, randomUuid, safeUnlink, sanitizeFileName, storageRelative } from '../../utils/paths.js';
+import {
+  inboxPath,
+  randomUuid,
+  resolveStoredPath,
+  safeUnlink,
+  sanitizeFileName,
+  storageRelative,
+} from '../../utils/paths.js';
 import { ingestFile } from '../fileService.js';
+import { findCompanyMatches, parseSearchQuery, searchArchivedFiles, SEARCH_RESULT_LIMIT } from '../fileSearchService.js';
 import { createCategory, createFolderByPath } from '../folderService.js';
 import { createCompany } from '../companyService.js';
 import { getBotConfig } from '../settingsService.js';
@@ -19,17 +26,52 @@ import {
   buildHelpMessage,
   buildInvalidCompanyMessage,
   buildInvalidSelectionMessage,
+  buildResendCaption,
+  buildSearchClosedMessage,
+  buildSearchCompanyNotFoundMessage,
+  buildSearchExpiredMessage,
+  buildSearchNotFoundMessage,
+  buildSearchResultsMessage,
+  buildSearchUsageMessage,
   formatBytes,
   resolveCompanySelection,
   resolveFolderSelection,
 } from './botText.js';
-import { insertMessage, upsertChat } from './waStore.js';
+import {
+  attachArchivedFile,
+  insertMessage,
+  setMessageMediaPath,
+  upsertChat,
+} from './waStore.js';
 
 const silentLogger = pino({ level: 'silent' });
 
-/** Sesi interaktif per chat: perusahaan → folder → nama file. */
+/** Sesi interaktif per chat: perusahaan → folder → nama file, atau hasil `/cari`. */
 const sessions = new Map();
 let activeSocket = null;
+
+/** Perintah `/cari` (+ alias) yang dapat dipanggil kapan pun, termasuk di tengah sesi arsip. */
+const SEARCH_COMMANDS = new Set(['cari', 'search', 'find']);
+/** Perintah yang dikenali bot — dipakai mendeteksi "perintah baru" saat sesi berjalan. */
+const KNOWN_COMMANDS = new Set([
+  'help',
+  'start',
+  'menu',
+  'folders',
+  'companies',
+  'newcompany',
+  'newcategory',
+  'newfolder',
+  'cancel',
+  'batal',
+  'cari',
+  'search',
+  'find',
+]);
+/** Hasil pencarian disimpan sementara per chat agar nomor bisa dibalas (berlaku 3 menit). */
+const SEARCH_SESSION_TTL_SECONDS = 180;
+/** Batas aman baca file arsip ke memori sebelum dikirim ulang ke WhatsApp. */
+const SEARCH_RESEND_MAX_BYTES = 100 * 1024 * 1024;
 
 const EMPTY_TREE = { companies: [], totals: { companies: 0, categories: 0, folders: 0, files: 0, sizeBytes: 0 } };
 
@@ -140,18 +182,226 @@ async function sendBotReply(chat, text) {
       sent = null;
     }
   }
+  // Balasan bot WAJIB tercatat di MySQL agar riwayat di /whatsapp lengkap
+  // dan tetap ada setelah server restart.
   try {
     await insertMessage({
       chatId: chat.id,
-      direction: 'out',
+      senderType: 'bot',
       type: 'text',
       body: text,
       waMessageId: sent?.key?.id || null,
     });
-  } catch {
-    /* pencatatan pesan keluar tidak boleh menggagalkan balasan */
+  } catch (error) {
+    console.error('[whatsapp] gagal menyimpan balasan bot ke MySQL:', error.message);
+    try {
+      // Satu kali percobaan ulang tanpa wa_message_id (mis. id sudah dipakai).
+      await insertMessage({ chatId: chat.id, senderType: 'bot', type: 'text', body: text, waMessageId: null });
+    } catch (retryError) {
+      console.error('[whatsapp] balasan bot tetap gagal disimpan:', retryError.message);
+    }
   }
   return sent;
+}
+
+/** Tentukan message_type WhatsApp dari kind/mime file arsip. */
+function mediaTypeForFile(kind, mimeType) {
+  const value = String(kind || '').toLowerCase();
+  if (value === 'image' || value === 'video' || value === 'audio') return value;
+  const mime = String(mimeType || '').toLowerCase();
+  if (mime.startsWith('image/')) return 'image';
+  if (mime.startsWith('video/')) return 'video';
+  if (mime.startsWith('audio/')) return 'audio';
+  return 'document';
+}
+
+/**
+ * Kirim file arsip ke chat WhatsApp lalu catat pesannya di MySQL
+ * (`sender_type = 'bot'` + metadata media) agar tetap tampil di `/whatsapp`.
+ * Mengembalikan objek pesan terkirim, atau null bila pengiriman gagal.
+ */
+async function sendBotMedia(
+  chat,
+  { buffer, fileName, mimeType, kind = null, caption = null, fileId = null, mediaPath = null },
+) {
+  if (!activeSocket) return null;
+  const messageType = mediaTypeForFile(kind, mimeType);
+  const mime = mimeType || 'application/octet-stream';
+  let payload;
+  if (messageType === 'image') payload = { image: buffer, caption, mimetype: mime };
+  else if (messageType === 'video') payload = { video: buffer, caption, mimetype: mime };
+  else if (messageType === 'audio') payload = { audio: buffer, mimetype: mime, ptt: false };
+  else payload = { document: buffer, fileName, mimetype: mime, caption };
+
+  let sent = null;
+  try {
+    sent = await activeSocket.sendMessage(chat.jid, payload);
+  } catch (error) {
+    console.error('[whatsapp] gagal mengirim file arsip ke WhatsApp:', error.message);
+    return null;
+  }
+
+  const record = {
+    chatId: chat.id,
+    senderType: 'bot',
+    type: messageType,
+    body: caption || null,
+    mediaName: fileName,
+    mediaMime: mime,
+    mediaPath,
+    mediaSize: buffer.length,
+    fileId,
+  };
+  try {
+    await insertMessage({ ...record, waMessageId: sent?.key?.id || null });
+  } catch (error) {
+    console.error('[whatsapp] gagal menyimpan pesan file bot ke MySQL:', error.message);
+    try {
+      await insertMessage({ ...record, waMessageId: null });
+    } catch (retryError) {
+      console.error('[whatsapp] pesan file bot tetap gagal disimpan:', retryError.message);
+    }
+  }
+  return sent;
+}
+
+/** Simpan hasil pencarian terakhir di sesi chat agar user bisa membalas nomor. */
+function setSearchSession(chat, parsed, { total, files }) {
+  const previous = cancelSession(chat.jid);
+  if (previous?.timer) clearTimeout(previous.timer);
+  sessions.set(chat.jid, {
+    step: 'search_results',
+    chatId: chat.id,
+    jid: chat.jid,
+    query: parsed,
+    results: files,
+    total,
+    timer: null,
+  });
+  armSessionTimer(chat.jid, 'search_results', SEARCH_SESSION_TTL_SECONDS);
+}
+
+/** Perintah `/cari` (alias `/search`, `/find`): cari file arsip di MySQL lalu balas daftar bernomor. */
+async function handleSearchCommand(chat, args) {
+  const parsed = parseSearchQuery(args);
+  if (parsed.empty) {
+    await sendBotReply(chat, buildSearchUsageMessage());
+    return;
+  }
+
+  let companyIds = null;
+  if (parsed.company) {
+    const matches = await findCompanyMatches(parsed.company);
+    if (!matches.length) {
+      await sendBotReply(chat, buildSearchCompanyNotFoundMessage(parsed.company));
+      return;
+    }
+    companyIds = matches.map((company) => company.id);
+  }
+
+  const { total, files } = await searchArchivedFiles({
+    name: parsed.name,
+    extensions: parsed.type?.extensions || [],
+    kinds: parsed.type?.kinds || [],
+    companyIds,
+    limit: SEARCH_RESULT_LIMIT,
+  });
+
+  if (!files.length) {
+    await sendBotReply(chat, buildSearchNotFoundMessage({ query: parsed }));
+    return;
+  }
+
+  await sendBotReply(chat, buildSearchResultsMessage({ query: parsed, total, files }));
+  setSearchSession(chat, parsed, { total, files });
+}
+
+/** Balasan nomor dari daftar hasil `/cari` → kirim ulang file fisik ke chat. */
+async function handleSearchResultSelection(chat, session, normalized) {
+  const results = session.results || [];
+  const match = /^(\d{1,2})$/.exec(normalized);
+  if (!match) {
+    await sendBotReply(
+      chat,
+      `Balas dengan nomor file dari daftar (1-${results.length}), ketik /cari untuk mencari lagi, atau /batal untuk menutup.`,
+    );
+    armSessionTimer(chat.jid, 'search_results', SEARCH_SESSION_TTL_SECONDS);
+    return;
+  }
+
+  const selection = Number(match[1]);
+  const file = results[selection - 1];
+  if (!file) {
+    await sendBotReply(
+      chat,
+      `Nomor ${selection} tidak ada dalam daftar. Pilih angka 1-${results.length} atau ketik /batal.`,
+    );
+    armSessionTimer(chat.jid, 'search_results', SEARCH_SESSION_TTL_SECONDS);
+    return;
+  }
+  armSessionTimer(chat.jid, 'search_results', SEARCH_SESSION_TTL_SECONDS);
+
+  // Validasi path (anti path traversal): resolveStoredPath menolak `..` dan
+  // memastikan path tetap berada di dalam STORAGE_ROOT.
+  let absPath;
+  try {
+    absPath = resolveStoredPath(file.relativePath);
+  } catch {
+    await sendBotReply(chat, `File "${file.name}" tidak dapat dibuka karena path penyimpanan tidak valid.`);
+    return;
+  }
+
+  let stat = null;
+  try {
+    stat = await fsp.stat(absPath);
+  } catch {
+    stat = null;
+  }
+  if (!stat || !stat.isFile() || stat.size === 0) {
+    await sendBotReply(
+      chat,
+      `File "${file.name}" hanya tersedia sebagai metadata arsip dan tidak ditemukan di penyimpanan server.`,
+    );
+    return;
+  }
+  if (stat.size > SEARCH_RESEND_MAX_BYTES) {
+    await sendBotReply(
+      chat,
+      `File "${file.name}" terlalu besar (${formatBytes(stat.size)}) untuk dikirim ulang lewat WhatsApp.`,
+    );
+    return;
+  }
+  if (!activeSocket) {
+    await sendBotReply(
+      chat,
+      'Bot sedang tidak terhubung ke WhatsApp sehingga file tidak dapat dikirim ulang. Coba lagi setelah koneksi pulih.',
+    );
+    return;
+  }
+
+  let buffer;
+  try {
+    buffer = await fsp.readFile(absPath);
+  } catch (error) {
+    await sendBotReply(chat, `Gagal membaca file "${file.name}" dari penyimpanan: ${error.message}`);
+    return;
+  }
+
+  const sent = await sendBotMedia(chat, {
+    buffer,
+    fileName: file.name,
+    mimeType: file.mimeType,
+    kind: file.kind,
+    caption: buildResendCaption(file),
+    fileId: file.id,
+    mediaPath: file.relativePath,
+  });
+  if (!sent) {
+    await sendBotReply(
+      chat,
+      `Gagal mengirim file "${file.name}" ke chat ini. Kemungkinan ukuran melebihi batas WhatsApp atau koneksi terputus.`,
+    );
+  }
 }
 
 function armSessionTimer(key, step, timeoutSeconds) {
@@ -177,7 +427,7 @@ function cancelSession(key) {
 async function updateMessageMedia(messageId, mediaPath) {
   if (!messageId) return;
   try {
-    await execute('UPDATE wa_messages SET media_path = ? WHERE id = ?', [mediaPath, messageId]);
+    await setMessageMediaPath(messageId, mediaPath);
   } catch {
     /* abaikan */
   }
@@ -206,9 +456,9 @@ async function handleIncomingMedia(socket, msg, context, content) {
   }
 
   if (declaredSize > maxBytes) {
-    await insertMessage({
+    const stored = await insertMessage({
       chatId: chat.id,
-      direction: 'in',
+      senderType: 'user',
       type: content.messageType,
       body: content.caption || null,
       mediaName,
@@ -216,6 +466,7 @@ async function handleIncomingMedia(socket, msg, context, content) {
       mediaSize: declaredSize,
       waMessageId: msg.key?.id || null,
     });
+    if (stored.duplicate) return; // pesan WA yang sama (reconnect/sync) tidak diproses ulang
     await sendBotReply(chat, `Maaf, ukuran file ${formatBytes(declaredSize)} melebihi batas ${botConfig.maxFileSizeMb} MB.`);
     return;
   }
@@ -227,15 +478,16 @@ async function handleIncomingMedia(socket, msg, context, content) {
       reuploadRequest: socket.updateMediaMessage,
     });
   } catch {
-    await insertMessage({
+    const stored = await insertMessage({
       chatId: chat.id,
-      direction: 'in',
+      senderType: 'user',
       type: content.messageType,
       body: content.caption || null,
       mediaName,
       mediaMime: content.mime || null,
       waMessageId: msg.key?.id || null,
     });
+    if (stored.duplicate) return;
     await sendBotReply(chat, 'Maaf, file gagal diunduh dari WhatsApp. Silakan kirim ulang file tersebut.');
     return;
   }
@@ -245,9 +497,9 @@ async function handleIncomingMedia(socket, msg, context, content) {
     return;
   }
   if (buffer.length > maxBytes) {
-    await insertMessage({
+    const stored = await insertMessage({
       chatId: chat.id,
-      direction: 'in',
+      senderType: 'user',
       type: content.messageType,
       body: content.caption || null,
       mediaName,
@@ -255,6 +507,7 @@ async function handleIncomingMedia(socket, msg, context, content) {
       mediaSize: buffer.length,
       waMessageId: msg.key?.id || null,
     });
+    if (stored.duplicate) return;
     await sendBotReply(chat, `Maaf, ukuran file ${formatBytes(buffer.length)} melebihi batas ${botConfig.maxFileSizeMb} MB.`);
     return;
   }
@@ -265,7 +518,7 @@ async function handleIncomingMedia(socket, msg, context, content) {
 
   const inMessage = await insertMessage({
     chatId: chat.id,
-    direction: 'in',
+    senderType: 'user',
     type: content.messageType,
     body: content.caption || null,
     mediaName,
@@ -274,6 +527,12 @@ async function handleIncomingMedia(socket, msg, context, content) {
     mediaSize: buffer.length,
     waMessageId: msg.key?.id || null,
   });
+  if (inMessage.duplicate) {
+    // Pesan media yang sama sudah pernah diproses (reconnect / sync history):
+    // jangan membuat sesi/arsip ganda.
+    await safeUnlink(inboxAbs);
+    return;
+  }
 
   sessions.set(remoteJid, {
     step: 'awaiting_company',
@@ -317,11 +576,7 @@ async function finalizeSession(key, customName, { auto = false } = {}) {
       senderNumber: session.senderNumber,
       actor: `${session.senderName} (WhatsApp)`,
     });
-    await execute('UPDATE wa_messages SET file_id = ?, media_path = ? WHERE id = ?', [
-      file.id,
-      file.relativePath,
-      session.messageId,
-    ]);
+    await attachArchivedFile(session.messageId, { fileId: file.id, mediaPath: file.relativePath });
     emitEvent('whatsapp:message:updated', {
       chatId: session.chatId,
       messageId: session.messageId,
@@ -341,25 +596,50 @@ async function handleIncomingText(socket, msg, context, text) {
   if (!normalized) return;
   const lower = normalized.toLowerCase();
 
-  await insertMessage({
+  const stored = await insertMessage({
     chatId: chat.id,
-    direction: 'in',
+    senderType: 'user',
     type: 'text',
     body: normalized,
     waMessageId: msg.key?.id || null,
   });
+  // Pesan yang sama terkirim ulang (reconnect / history sync) → jangan balas dua kali.
+  if (stored.duplicate) return;
 
   const botConfig = await getBotConfig();
   const session = sessions.get(remoteJid);
+  const commandMatch = /^\/([a-zA-Z0-9_]+)(?:\s|$)/.exec(normalized);
+  const commandToken = commandMatch ? commandMatch[1].toLowerCase() : null;
 
   if (session) {
-    if (lower === '/cancel' || lower === 'batal') {
+    if (lower === '/cancel' || lower === '/batal' || lower === 'batal') {
       const cancelled = cancelSession(remoteJid);
-      if (cancelled) {
+      if (!cancelled) return;
+      if (cancelled.step === 'search_results') {
+        await sendBotReply(chat, buildSearchClosedMessage());
+        return;
+      }
+      await safeUnlink(cancelled.inboxAbs);
+      await updateMessageMedia(cancelled.messageId, null);
+      await sendBotReply(chat, `Dibatalkan. File ${cancelled.originalName} tidak disimpan.`);
+      return;
+    }
+
+    // Perintah baru di tengah sesi (mis. `/cari` saat alur arsip sedang berjalan):
+    // prioritaskan perintah dan tutup sesi lama dengan bersih.
+    if (commandToken && KNOWN_COMMANDS.has(commandToken)) {
+      const cancelled = cancelSession(remoteJid);
+      if (cancelled?.inboxAbs) {
         await safeUnlink(cancelled.inboxAbs);
         await updateMessageMedia(cancelled.messageId, null);
-        await sendBotReply(chat, `Dibatalkan. File ${cancelled.originalName} tidak disimpan.`);
+        await sendBotReply(chat, `Sesi arsip file ${cancelled.originalName} dibatalkan karena ada perintah baru.`);
       }
+      await handleCommand(chat, normalized, context);
+      return;
+    }
+
+    if (session.step === 'search_results') {
+      await handleSearchResultSelection(chat, session, normalized);
       return;
     }
 
@@ -442,6 +722,10 @@ async function handleCommand(chat, rawText, context) {
     await sendBotReply(chat, buildFolderTreeMessage(tree));
     return;
   }
+  if (SEARCH_COMMANDS.has(command)) {
+    await handleSearchCommand(chat, args);
+    return;
+  }
   if (command === 'companies') {
     const tree = await loadArchiveTree();
     await sendBotReply(chat, buildCompaniesMessage(tree));
@@ -511,7 +795,7 @@ async function handleCommand(chat, rawText, context) {
     }
     return;
   }
-  if (command === 'cancel') {
+  if (command === 'cancel' || command === 'batal') {
     await sendBotReply(chat, 'Tidak ada sesi aktif saat ini.');
     return;
   }
@@ -521,6 +805,13 @@ async function handleCommand(chat, rawText, context) {
 async function handleSessionTimeout(key, step) {
   const session = sessions.get(key);
   if (!session || session.step !== step) return;
+
+  if (step === 'search_results') {
+    const cancelled = cancelSession(key);
+    if (!cancelled) return;
+    await sendBotReply({ id: cancelled.chatId, jid: cancelled.jid }, buildSearchExpiredMessage());
+    return;
+  }
 
   if (step === 'awaiting_name') {
     await finalizeSession(key, null, { auto: true });
@@ -568,22 +859,32 @@ async function handleSingleMessage(socket, msg) {
     return;
   }
 
-  await insertMessage({
+  const stored = await insertMessage({
     chatId: chat.id,
-    direction: 'in',
+    senderType: 'user',
     type: content.type || 'unsupported',
     waMessageId: msg.key?.id || null,
   });
+  if (stored.duplicate) return;
   await sendBotReply(
     chat,
     'Jenis pesan ini belum didukung. Kirim dokumen, gambar, video, atau audio untuk diarsipkan.\nKetik /help untuk panduan.',
   );
 }
 
-/** Entry point dari waManager saat Baileys memancarkan event `messages.upsert`. */
+/**
+ * Entry point dari waManager saat Baileys memancarkan event `messages.upsert`.
+ *
+ * `notify` = pesan baru masuk (real-time).
+ * `append`  = pesan lama yang dikirim ulang/tertinggal (mis. setelah server
+ *             restart atau koneksi putus). Sebelumnya event ini diabaikan
+ *             sehingga pesan tersebut hilang dari riwayat & arsip; sekarang
+ *             diproses dengan deduplikasi `wa_message_id` (aman, idempoten).
+ */
 export async function handleIncomingMessages(socket, event) {
   if (!socket || !event?.messages?.length) return;
-  if (event.type !== 'notify') return;
+  const eventType = String(event.type || '').toLowerCase();
+  if (eventType !== 'notify' && eventType !== 'append') return;
   activeSocket = socket;
   for (const msg of event.messages) {
     try {

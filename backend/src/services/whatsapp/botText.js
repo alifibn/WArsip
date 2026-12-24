@@ -153,6 +153,123 @@ export function buildCompaniesMessage(tree) {
   return buildCompanyListMessage(tree);
 }
 
+/* ------------------------------------------------------------------ */
+/* Pencarian file `/cari`                                              */
+/* ------------------------------------------------------------------ */
+
+const MONTHS_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+
+/** Tanggal ringkas gaya chat: `24 Des 2026`. */
+export function formatShortDate(value) {
+  if (!value) return '-';
+  const date = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(date.getTime())) return '-';
+  return `${date.getDate()} ${MONTHS_SHORT[date.getMonth()]} ${date.getFullYear()}`;
+}
+
+/** Label jenis file untuk daftar hasil: `PDF`, `XLSX`, atau nama kind. */
+export function buildFileTypeLabel(file = {}) {
+  const ext = String(file.extension || '').trim().toLowerCase();
+  if (ext) return ext.toUpperCase();
+  const kind = String(file.kind || '').trim().toLowerCase();
+  return kind ? kind.charAt(0).toUpperCase() + kind.slice(1) : 'FILE';
+}
+
+/** Ringkasan kriteria pencarian untuk header balasan. */
+export function describeSearchQuery({ name = null, type = null, company = null } = {}) {
+  let text = '';
+  if (name && type?.label) text = `"${name}" (${type.label})`;
+  else if (name) text = `"${name}"`;
+  else if (type?.label) text = `jenis ${type.label}`;
+  if (company) text = text ? `${text} • perusahaan: ${company}` : `perusahaan: ${company}`;
+  return text || '-';
+}
+
+export function buildSearchUsageMessage() {
+  return [
+    '*Pencarian file arsip*',
+    '',
+    'Format:',
+    '/cari <nama file>',
+    '   Contoh: /cari laporan',
+    '',
+    '/cari <nama file> <jenis>',
+    '   Contoh: /cari laporan pdf',
+    '   Contoh: /cari kontrak | docx',
+    '   Contoh: /cari invoice type:pdf',
+    '',
+    '/cari <jenis>',
+    '   Contoh: /cari pdf  ·  /cari gambar',
+    '',
+    'Filter opsional:',
+    '   company:<nama perusahaan>   Contoh: company:ayalna',
+    '   type:<ekstensi> / ext:<ekstensi>',
+    '',
+    'Jenis yang dikenali: pdf, doc, docx, xls, xlsx, ppt, pptx, txt, zip, rar, jpg, jpeg, png, webp, mp4, mov, gambar, dokumen, excel, word, video.',
+    'Alias perintah: /search, /find',
+  ].join('\n');
+}
+
+export function buildSearchNotFoundMessage({ query = {} } = {}) {
+  return [
+    `Hasil pencarian: ${describeSearchQuery(query)}`,
+    'Tidak ada file yang cocok.',
+    '',
+    'Coba kata kunci yang lebih singkat (potongan nama file), periksa ejaan, atau lihat struktur folder dengan /folders.',
+  ].join('\n');
+}
+
+export function buildSearchCompanyNotFoundMessage(companyQuery) {
+  return [
+    `Perusahaan "${companyQuery}" tidak ditemukan.`,
+    'Ketik /companies untuk melihat daftar perusahaan, atau hapus filter company: dari pencarian.',
+  ].join('\n');
+}
+
+/** Daftar hasil pencarian bernomor + ajakan membalas nomor untuk kirim ulang file. */
+export function buildSearchResultsMessage({ query = {}, total = 0, files = [] } = {}) {
+  if (!files.length) return buildSearchNotFoundMessage({ query });
+  const truncated = Number(total) > files.length;
+  const lines = [
+    `Hasil pencarian: ${describeSearchQuery(query)}`,
+    truncated
+      ? `Ditemukan ${Number(total)} file (menampilkan ${files.length} terbaru):`
+      : `Ditemukan ${files.length} file:`,
+    '',
+  ];
+  files.forEach((file, index) => {
+    const location = file.folderPath || `/${file.companyName || '-'}/${file.categoryName || '-'}`;
+    lines.push(`${index + 1}. ${file.name}`);
+    lines.push(`   Lokasi: ${location}`);
+    lines.push(
+      `   Info: ${buildFileTypeLabel(file)} • ${formatBytes(file.sizeBytes)} • ${formatShortDate(file.createdAt)}`,
+    );
+    lines.push('');
+  });
+  lines.push(
+    'Balas nomor file (contoh: 1) untuk mengirim ulang file tersebut ke chat ini, atau ketik /batal untuk menutup.',
+  );
+  return lines.join('\n').slice(0, 3900);
+}
+
+export function buildSearchClosedMessage() {
+  return 'Pencarian ditutup. Ketik /cari untuk mencari lagi.';
+}
+
+export function buildSearchExpiredMessage() {
+  return 'Sesi pencarian berakhir. Ketik /cari untuk mencari lagi.';
+}
+
+/** Caption file yang dikirim ulang dari hasil pencarian. */
+export function buildResendCaption(file = {}) {
+  return [
+    `File arsip: ${file.name}`,
+    `Lokasi: ${file.folderPath || `/${file.companyName || '-'}/${file.categoryName || '-'}`}`,
+    `Info: ${buildFileTypeLabel(file)} • ${formatBytes(file.sizeBytes)} • ${formatShortDate(file.createdAt)}`,
+  ].join('\n');
+}
+
+
 export function buildHelpMessage() {
   return [
     '*WArsip — Panduan Perintah*',
@@ -172,6 +289,16 @@ export function buildHelpMessage() {
     '/newfolder <Perusahaan>/<Kategori>/<Subfolder>',
     '   Membuat subfolder (boleh bertingkat).',
     '   Contoh: /newfolder PT. Ayalna Inovasi Group/Keuangan/2026/Pajak',
+    '',
+    '/cari <kata kunci> [jenis]',
+    '   Mencari file yang sudah diarsipkan berdasarkan nama file dan/atau jenis file.',
+    '   Contoh: /cari laporan',
+    '           /cari laporan pdf   ·   /cari kontrak | docx',
+    '           /cari invoice type:pdf   ·   /cari desain ext:png',
+    '           /cari pdf   ·   /cari gambar',
+    '           /cari laporan pdf company:ayalna',
+    '   Balas nomor hasil (mis. 1) untuk dikirim ulang ke chat ini, /batal untuk menutup.',
+    '   Alias perintah: /search, /find',
     '',
     '/folders',
     '   Menampilkan struktur perusahaan → kategori → folder.',

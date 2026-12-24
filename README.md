@@ -44,6 +44,7 @@ Struktur 4 tingkat **Perusahaan → Kategori → Folder → Subfolder → File**
 - QR Code dibuat di backend (Baileys) dan dikirim ke dashboard sebagai gambar — tidak perlu browser headless.
 - Alur arsip interaktif 3 langkah: kirim file → bot menampilkan daftar **perusahaan** bernomor → balas nomor/nama perusahaan → bot menampilkan kategori & subfolder perusahaan tersebut → balas nomor/jalur folder → bot menanyakan **nama file** → `skip` / `-` / tanpa balasan (timeout) → file disimpan dengan nama asli.
 - Perintah manajemen langsung dari chat: `/newcompany`, `/newcategory`, `/newfolder`, `/folders`, `/companies`.
+- **Pencarian arsip dari chat**: `/cari <nama file> [jenis]` (alias `/search`, `/find`) — contoh `/cari laporan`, `/cari laporan pdf`, `/cari kontrak | docx`, `/cari invoice type:pdf`, `/cari gambar`, `/cari laporan pdf company:ayalna`. Bot membalas daftar bernomor berisi **lokasi hierarki + jenis • ukuran • tanggal**; **balas nomor file (mis. `1`) untuk dikirim ulang ke chat** (berlaku ± 3 menit, `/batal` untuk menutup). Semua pencarian & file terkirim tercatat di riwayat `/whatsapp`.
 - Halaman **Chat**: daftar percakapan dengan scroll independen, isi pesan auto-scroll ke pesan terbaru, penanda "Pesan baru ↓" saat membaca riwayat, preview media, dan tombol **Arsipkan** untuk menyalin media dari riwayat chat ke folder arsip mana pun.
 - Sesi login tersimpan di `backend/auth_info/` (gitignored) dan otomatis dipulihkan saat server start.
 
@@ -122,7 +123,7 @@ Backend — localhost:3333
 1. File masuk ke `storage/.inbox/` sebagai file sementara.
 2. Backend memvalidasi tujuan (perusahaan → kategori → folder), sanitasi nama, dan memindahkan file ke `storage/{company_slug}/{category_slug}/...`.
 3. Microservice Python mengekstrak metadata (ukuran, MIME, dimensi, jumlah halaman, cuplikan teks) dan membuat thumbnail JPEG.
-4. MySQL mencatat metadata (`files`), aktivitas (`activities`), dan pesan WhatsApp (`wa_messages`).
+4. MySQL mencatat metadata (`files`), aktivitas (`activities`), dan riwayat chat WhatsApp (`whatsapp_messages` — pesan masuk **dan** balasan bot).
 5. Socket.IO menyiarkan `archive:updated` / `whatsapp:message` → dashboard dan chat terbarui tanpa refresh.
 
 **Path hierarki tidak disimpan ganda di database.** Path diturunkan dari relasi `companies` + `categories` + `folders (parent_id)` — nama folder fisik memakai `slug` perusahaan & kategori, sedangkan path tampilan memakai nama asli. Rename/move cukup memperbarui nama/parent dan seluruh `relative_path` turunannya.
@@ -136,10 +137,12 @@ Backend — localhost:3333
 | `folders` | Folder & subfolder bertingkat (`parent_id` NULL = root kategori) |
 | `files` | Metadata file: uuid, `company_id`, path relatif, MIME, kind, ukuran, checksum, dimensi, halaman, thumbnail, excerpt, `meta` JSON, sumber, pengirim WA |
 | `activities` | Jejak aktivitas untuk feed dashboard |
-| `wa_chats` | Daftar chat WhatsApp (jid, nama, telepon, pesan terakhir) |
-| `wa_messages` | Riwayat pesan masuk/keluar + media + relasi ke file arsip |
+| `whatsapp_chats` | Daftar percakapan WhatsApp (jid unik, nomor, nama kontak, `last_message`, `last_message_at`, `unread_count`) |
+| `whatsapp_messages` | Riwayat pesan permanen: `sender_type` (user/bot/system), `message_type`, `body`, `file_name`/`file_size`/`mime_type`, `archived_file_id` → `files`, `wa_message_id` unik (anti-duplikat), `timestamp` |
 | `settings` | Key-value: nama bot, pesan sambutan, timeout sesi, batas ukuran file |
 | `users` | Akun admin tunggal (username + `password_hash` bcrypt) — sumber autentikasi login |
+
+> **Riwayat chat WhatsApp persisten di MySQL.** Setiap pesan masuk (`messages.upsert`) dan setiap balasan bot disimpan ke `whatsapp_chats` / `whatsapp_messages` secara real-time — memori RAM hanya dipakai untuk sesi interaktif bot. Halaman `/whatsapp` selalu memuat ulang daftar chat + isi pesan dari database (`GET /api/whatsapp/chats`, `GET /api/whatsapp/chats/:chatId/messages`), sehingga **refresh browser, restart backend/frontend, atau update kode tidak pernah menghapus riwayat**. `database/schema.sql` bersifat idempoten (`CREATE TABLE IF NOT EXISTS`, tanpa `DROP TABLE`), dan `npm run migrate` menyiapkan tabel/indeks sekaligus menyalin data lama `wa_chats`/`wa_messages` tanpa menghapus apa pun.
 
 ---
 
@@ -152,6 +155,12 @@ Kirim file apa pun (PDF, DOCX, XLSX, PPTX, gambar, video, audio, ZIP) ke nomor b
 | `/newcompany <Nama Perusahaan>` | Membuat perusahaan baru (database + folder server `storage/{slug}`) |
 | `/newcategory <Perusahaan>/<NamaKategori>` | Membuat kategori baru di bawah perusahaan (mis. `/newcategory PT. Ayalna Inovasi Group/Keuangan`) |
 | `/newfolder <Perusahaan>/<Kategori>/<Subfolder>` | Membuat subfolder bertingkat (mis. `/newfolder PT. Ayalna Inovasi Group/Keuangan/2026/Pajak`) |
+| `/cari <nama file>` | Mencari file arsip berdasarkan potongan nama (mis. `/cari laporan`) |
+| `/cari <nama> <jenis>` | Nama + jenis file (mis. `/cari laporan pdf`, `/cari kontrak \| docx`, `/cari invoice type:pdf`, `/cari desain ext:png`) |
+| `/cari <jenis>` | Jenis file saja (mis. `/cari pdf`, `/cari gambar`) |
+| `/cari ... company:<nama>` | Mempersempit hasil ke perusahaan tertentu (mis. `/cari laporan pdf company:ayalna`) |
+| `/search`, `/find` | Alias perintah `/cari` |
+| `/batal` | Menutup hasil pencarian / membatalkan sesi arsip yang sedang berjalan |
 | `/folders` | Menampilkan struktur pohon lengkap mulai dari level perusahaan → kategori → subfolder |
 | `/companies` | Menampilkan daftar perusahaan bernomor |
 | `/help` | Panduan singkat |
@@ -184,6 +193,28 @@ Bot   : File berhasil diarsipkan.
         Perusahaan : PT. Ayalna Inovasi Group
         Ukuran     : 132,4 KB
 ```
+
+Contoh pencarian & kirim ulang file dari chat:
+
+```
+User  : /cari laporan pdf
+Bot   : Hasil pencarian: "laporan" (PDF)
+        Ditemukan 2 file:
+
+        1. Laporan_Keuangan_Desember.pdf
+           Lokasi: /PT. Ayalna Inovasi Group/Keuangan/2026
+           Info: PDF • 1.4 MB • 24 Des 2026
+
+        2. Laporan_Proyek_Q4.pdf
+           Lokasi: /PT. Ayalna Inovasi Development/Proyek
+           Info: PDF • 820 KB • 20 Des 2026
+
+        Balas nomor file (contoh: 1) untuk mengirim ulang file tersebut ke chat ini, atau ketik /batal untuk menutup.
+User  : 1
+Bot   : [mengirim ulang Laporan_Keuangan_Desember.pdf + caption lokasi file]
+```
+
+Jenis file yang dikenali: `pdf`, `doc`, `docx`, `xls`, `xlsx`, `ppt`, `pptx`, `txt`, `zip`, `rar`, `jpg`, `jpeg`, `png`, `webp`, `mp4`, `mov`, serta alias `gambar`/`image`/`foto`, `dokumen`/`document`, `excel`, `word`, `video`, `audio`, `arsip`. Hasil dibatasi 10 terbaru per balasan (total tetap disebutkan), dan hasil pencarian berlaku ± 3 menit.
 
 - Balasan perusahaan menerima nomor (`1`), nama lengkap, slug, atau nama singkat.
 - Balasan folder menerima **nomor kategori** (`1`), **nomor subfolder** (`1/1`), **nama folder** (`Keuangan/2026`), atau kombinasi keduanya.
@@ -226,7 +257,9 @@ brew services start mysql
 mysql -u root -p < database/schema.sql
 ```
 
-Skema membuat database `warsip` (utf8mb4) dan 9 tabel: `companies`, `categories`, `folders`, `files`, `activities`, `wa_chats`, `wa_messages`, `settings`, `users`.
+Skema membuat database `warsip` (utf8mb4) dan 9 tabel: `companies`, `categories`, `folders`, `files`, `activities`, `whatsapp_chats`, `whatsapp_messages`, `settings`, `users`. Skrip ini **idempoten** (tanpa `DROP TABLE`) sehingga aman diimpor ulang saat update kode — data arsip & riwayat chat tidak hilang.
+
+> Untuk database lama (tabel `wa_chats`/`wa_messages`) jalankan `cd backend && npm run migrate` — tabel baru dibuat dan seluruh riwayat lama disalin tanpa menghapus data.
 
 ### 3. Microservice Python (port 4444)
 
@@ -249,6 +282,9 @@ cd backend
 cp .env.example .env            # isi ADMIN_PASSWORD, JWT_SECRET, kredensial MySQL, service key
 npm install
 npm run seed                    # disarankan: data dummy + file fisik + thumbnail
+npm run migrate                 # jamin tabel riwayat chat + migrasi wa_* → whatsapp_* (aman diulang)
+npm run verify:whatsapp         # uji persistensi & deduplikasi riwayat chat (tanpa scan QR)
+npm run verify:search           # uji perintah /cari, kirim ulang file & persistensinya (tanpa scan QR)
 npm run dev                     # http://127.0.0.1:3333
 ```
 
@@ -338,7 +374,9 @@ cd backend
 npm run seed
 ```
 
-> **Perhatian:** seeder mengosongkan (TRUNCATE) seluruh tabel arsip **termasuk `users`** dan menghapus isi `storage/` (kecuali `.gitkeep`). Jangan jalankan pada data penting.
+> **Perhatian:** seeder mengosongkan (TRUNCATE) tabel arsip **termasuk `users`** dan menghapus isi `storage/` (kecuali `.gitkeep`). Jangan jalankan pada data penting.
+>
+> **Riwayat chat WhatsApp TIDAK dihapus oleh seeder.** `whatsapp_chats` & `whatsapp_messages` dikecualikan dari TRUNCATE; bila riwayat sudah ada, contoh percakapan demo dilewati sehingga percakapan asli tetap utuh.
 
 ---
 
@@ -350,9 +388,12 @@ WArsip/
 │   ├── src/
 │   │   ├── config/env.js        # pembacaan & validasi .env
 │   │   ├── db/pool.js           # mysql2 pool + helper query/execute
+│   │   ├── db/migrate.js        # jamin skema riwayat chat + migrasi wa_* (npm run migrate)
 │   │   ├── db/seed.js           # seeder data dummy (npm run seed)
 │   │   ├── db/seedDevData.js    # dataset PT. Ayalna Inovasi Development
 │   │   ├── db/seedContent.js    # generator PNG/PDF/DOCX/XLSX/PPTX/ZIP
+│   │   ├── scripts/verifyWhatsAppHistory.js  # uji persistensi & deduplikasi chat (npm run verify:whatsapp)
+│   │   ├── scripts/verifySearchCommand.js    # uji /cari + kirim ulang file + persistensi (npm run verify:search)
 │   │   ├── plugins/auth.js      # JWT HttpOnly cookie + authenticate
 │   │   ├── realtime/socket.js   # Socket.IO + autentikasi handshake
 │   │   ├── routes/              # auth, companies, dashboard, categories,
@@ -362,6 +403,7 @@ WArsip/
 │   │   │   ├── companyService.js     # perusahaan (slug folder fisik, CRUD)
 │   │   │   ├── folderService.js      # kategori & folder (rename/move sinkron disk)
 │   │   │   ├── fileService.js        # ingest, rename, move, delete
+│   │   │   ├── fileSearchService.js  # pencarian arsip `/cari` (parser + query prepared)
 │   │   │   ├── treeService.js        # pohon perusahaan → kategori → folder → file
 │   │   │   ├── adminAuthService.js   # verifikasi & ganti password admin (MySQL + bcrypt)
 │   │   │   ├── pythonService.js      # klien microservice Python
@@ -392,7 +434,7 @@ WArsip/
 │   ├── app/processors.py        # gambar · PDF (PyMuPDF) · OOXML · teks · ZIP
 │   ├── requirements.txt
 │   └── .env.example
-├── database/schema.sql          # skema MySQL lengkap (9 tabel)
+├── database/schema.sql          # skema MySQL lengkap (9 tabel, idempoten tanpa DROP)
 ├── docs/obsidian/               # vault dokumentasi (MOC, log, arsitektur, setup)
 ├── storage/                     # (gitignored) arsip fisik + .thumbnails + .inbox
 ├── .gitignore

@@ -17,6 +17,7 @@ const EMPTY_FORM = {
 const COMMANDS = [
   ['/newcategory <Nama>', 'Membuat kategori utama baru'],
   ['/newfolder <Kategori>/<Sub>', 'Membuat folder atau subfolder'],
+  ['/cari <kata kunci> [jenis]', 'Mencari file arsip & kirim ulang via nomor'],
   ['/folders', 'Menampilkan tree kategori di chat'],
   ['/help', 'Panduan singkat untuk pengirim'],
 ];

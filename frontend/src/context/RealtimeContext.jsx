@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useRef, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { io } from 'socket.io-client';
 import { api } from '../lib/api';
 import { useAuth } from './AuthContext';
@@ -18,46 +18,87 @@ export function RealtimeProvider({ children }) {
   const [socket, setSocket] = useState(null);
   const [connected, setConnected] = useState(false);
   const [whatsapp, setWhatsapp] = useState(EMPTY_STATUS);
-  const statusFetched = useRef(false);
+  const lastStatusRef = useRef('');
+
+  // Terapkan status hanya jika isinya berubah → UI tidak berkedip saat event beruntun.
+  const applyWhatsAppStatus = useCallback((status) => {
+    if (!status || typeof status !== 'object') return;
+    const next = { ...EMPTY_STATUS, ...status };
+    const signature = JSON.stringify(next);
+    if (signature === lastStatusRef.current) return;
+    lastStatusRef.current = signature;
+    setWhatsapp(next);
+  }, []);
+
+  // Sinkronisasi status via REST — TIDAK pernah memicu POST /connect.
+  const refreshWhatsAppStatus = useCallback(async () => {
+    try {
+      const response = await api.get('/whatsapp/status');
+      applyWhatsAppStatus(response.data);
+      return response.data;
+    } catch {
+      return null;
+    }
+  }, [applyWhatsAppStatus]);
 
   useEffect(() => {
     if (loading) return undefined;
     if (!admin) {
+      lastStatusRef.current = '';
       setSocket(null);
       setConnected(false);
+      setWhatsapp(EMPTY_STATUS);
       return undefined;
     }
 
+    let cancelled = false;
     const socketUrl = import.meta.env.VITE_SOCKET_URL || window.location.origin;
     const instance = io(socketUrl, {
       path: '/socket.io',
       withCredentials: true,
       transports: ['websocket', 'polling'],
+      reconnectionDelay: 800,
+      reconnectionDelayMax: 6000,
     });
 
-    instance.on('connect', () => setConnected(true));
-    instance.on('disconnect', () => setConnected(false));
-    instance.on('whatsapp:status', (status) => setWhatsapp({ ...EMPTY_STATUS, ...status }));
-    instance.on('connect_error', () => setConnected(false));
+    instance.on('connect', () => {
+      if (!cancelled) setConnected(true);
+    });
+    instance.on('disconnect', () => {
+      if (!cancelled) setConnected(false);
+    });
+    instance.on('connect_error', () => {
+      if (!cancelled) setConnected(false);
+    });
+    instance.on('whatsapp:status', (status) => {
+      if (!cancelled) applyWhatsAppStatus(status);
+    });
     setSocket(instance);
 
-    if (!statusFetched.current) {
-      statusFetched.current = true;
-      api
-        .get('/whatsapp/status')
-        .then((response) => setWhatsapp({ ...EMPTY_STATUS, ...response.data }))
-        .catch(() => {});
-    }
+    // Sinkronisasi awal cukup GET status. Refresh halaman / buka tab baru TIDAK
+    // pernah memanggil connectWhatsApp() di backend.
+    refreshWhatsAppStatus();
 
     return () => {
+      cancelled = true;
+      instance.removeAllListeners();
       instance.disconnect();
       setSocket(null);
       setConnected(false);
     };
-  }, [admin, loading]);
+  }, [admin, loading, applyWhatsAppStatus, refreshWhatsAppStatus]);
 
   return (
-    <RealtimeContext.Provider value={{ socket, connected, whatsapp, setWhatsapp }}>
+    <RealtimeContext.Provider
+      value={{
+        socket,
+        connected,
+        whatsapp,
+        setWhatsapp: applyWhatsAppStatus,
+        applyWhatsAppStatus,
+        refreshWhatsAppStatus,
+      }}
+    >
       {children}
     </RealtimeContext.Provider>
   );

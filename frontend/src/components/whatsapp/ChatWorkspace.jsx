@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ArrowDown, ArrowLeft, Inbox, RefreshCw, Send } from 'lucide-react';
 import { useRealtime, useLiveRefresh, useSocketEvent } from '../../context/RealtimeContext';
-import { formatRelative, initials, WHATSAPP_STATUS_META } from '../../lib/format';
+import { formatRelative, initials, WHATSAPP_STATUS_META, whatsappTone } from '../../lib/format';
 import { useApiQuery } from '../../lib/useApi';
 import { cn } from '../../lib/cn';
 import { EmptyState } from '../ui/EmptyState';
@@ -11,10 +11,63 @@ import { ArchiveMediaDialog } from './ArchiveMediaDialog';
 import { MessageBubble } from './MessageBubble';
 
 const NEAR_BOTTOM_PX = 96;
+/** Room terakhir yang dibuka — dipulihkan setelah refresh halaman. */
+const LAST_CHAT_KEY = 'warsip:whatsapp:lastChat';
+
+function readInitialChatId() {
+  if (typeof window === 'undefined') return null;
+  try {
+    const parsed = Number(window.localStorage.getItem(LAST_CHAT_KEY));
+    return Number.isInteger(parsed) && parsed > 0 ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function messageTime(message) {
+  const raw = message?.timestamp || message?.createdAt;
+  const time = raw ? new Date(raw).getTime() : 0;
+  return Number.isNaN(time) ? 0 : time;
+}
+
+/** Gabungkan pesan lama + baru tanpa duplikat (kunci: id database & waMessageId). */
+function mergeMessages(existing, incoming) {
+  const seenIds = new Set();
+  const seenWaIds = new Set();
+  const merged = [];
+  for (const message of [...(existing || []), ...(incoming || [])]) {
+    if (!message) continue;
+    if (message.id !== undefined && seenIds.has(message.id)) continue;
+    if (message.waMessageId && seenWaIds.has(message.waMessageId)) continue;
+    if (message.id !== undefined) seenIds.add(message.id);
+    if (message.waMessageId) seenWaIds.add(message.waMessageId);
+    merged.push(message);
+  }
+  return merged.sort((a, b) => messageTime(a) - messageTime(b) || (a.id ?? 0) - (b.id ?? 0));
+}
+
+function sortChats(list) {
+  return [...list].sort((a, b) => {
+    const at = a.lastMessageAt ? new Date(a.lastMessageAt).getTime() : 0;
+    const bt = b.lastMessageAt ? new Date(b.lastMessageAt).getTime() : 0;
+    if (bt !== at) return bt - at;
+    return (b.id ?? 0) - (a.id ?? 0);
+  });
+}
+
+/** Sisipkan / perbarui satu room lalu urutkan ulang (terbaru di atas). */
+function upsertChatInto(list, chat) {
+  const current = list || [];
+  const previous = current.find((item) => item.id === chat.id);
+  const next = current.filter((item) => item.id !== chat.id);
+  next.push({ ...previous, ...chat });
+  return sortChats(next);
+}
+
 
 export function ChatWorkspace() {
   const { whatsapp } = useRealtime();
-  const [selectedChatId, setSelectedChatId] = useState(null);
+  const [selectedChatId, setSelectedChatId] = useState(readInitialChatId);
   const [archiveMessage, setArchiveMessage] = useState(null);
   const [hasNewMessages, setHasNewMessages] = useState(false);
 
@@ -23,7 +76,10 @@ export function ChatWorkspace() {
   const pendingScrollRef = useRef(false);
   const prevCountRef = useRef(0);
 
+  // Sumber data: MySQL lewat REST. Refresh halaman / restart server selalu
+  // memuat ulang seluruh daftar chat + riwayat pesan dari database.
   const chatsQuery = useApiQuery('/whatsapp/chats');
+  // Safety net: sinkronkan ulang daftar chat bila ada event realtime.
   useLiveRefresh(['whatsapp:message', 'whatsapp:message:updated'], chatsQuery.refresh);
   const chats = chatsQuery.data?.chats ?? [];
 
@@ -37,12 +93,43 @@ export function ChatWorkspace() {
     }
   }, [chats, selectedChatId]);
 
+  // Ingat room terakhir yang dibuka agar refresh tidak melempar ke chat lain.
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    try {
+      if (selectedChatId) window.localStorage.setItem(LAST_CHAT_KEY, String(selectedChatId));
+      else window.localStorage.removeItem(LAST_CHAT_KEY);
+    } catch {
+      /* localStorage tidak tersedia (mode privat) */
+    }
+  }, [selectedChatId]);
+
   const messagesUrl = selectedChatId ? `/whatsapp/chats/${selectedChatId}/messages?limit=200` : null;
   const messagesQuery = useApiQuery(messagesUrl);
 
+  // Pesan baru via Socket.IO → sisipkan ke state dengan DEDUPLIKASI.
   useSocketEvent('whatsapp:message', (payload) => {
-    if (payload?.chatId === selectedChatId) messagesQuery.refresh({ silent: true });
+    const chatId = payload?.chatId;
+    const incoming = payload?.message;
+    if (!chatId || !incoming) return;
+
+    // 1) Daftar "Chat Masuk": last_message + urutan ikut diperbarui.
+    if (payload.chat) {
+      chatsQuery.setData((prev) => ({
+        ...(prev || {}),
+        chats: upsertChatInto(prev?.chats ?? [], payload.chat),
+      }));
+    }
+
+    // 2) Isi room aktif: tambahkan pesan tanpa duplikat (cek id & waMessageId).
+    if (chatId === selectedChatId) {
+      messagesQuery.setData((prev) => {
+        if (!prev?.messages || prev.chat?.id !== chatId) return prev; // biarkan fetch awal yang mengisi
+        return { ...prev, messages: mergeMessages(prev.messages, [incoming]) };
+      });
+    }
   });
+
   useSocketEvent('whatsapp:message:updated', (payload) => {
     if (payload?.chatId === selectedChatId) messagesQuery.refresh({ silent: true });
   });
@@ -50,6 +137,19 @@ export function ChatWorkspace() {
   const selectedChat = chats.find((chat) => chat.id === selectedChatId) || null;
   const messages = messagesQuery.data?.messages ?? [];
   const loadedChatId = messagesQuery.data?.chat?.id ?? null;
+
+  // Room sudah dibuka → server menandai terbaca; samakan state lokal.
+  useEffect(() => {
+    if (!loadedChatId) return;
+    chatsQuery.setData((prev) => {
+      const list = prev?.chats ?? [];
+      if (!list.some((chat) => chat.id === loadedChatId && chat.unreadCount > 0)) return prev;
+      return {
+        ...(prev || {}),
+        chats: list.map((chat) => (chat.id === loadedChatId ? { ...chat, unreadCount: 0 } : chat)),
+      };
+    });
+  }, [loadedChatId]);
 
   const jumpToBottom = (behavior = 'auto') => {
     const element = scrollRef.current;
@@ -184,8 +284,15 @@ export function ChatWorkspace() {
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center justify-between gap-2">
                           <p className="truncate text-xs font-semibold text-ink">{chat.name}</p>
-                          <span className="shrink-0 font-mono text-[9px] text-faint">
-                            {formatRelative(chat.lastMessageAt)}
+                          <span className="flex shrink-0 items-center gap-1.5">
+                            {chat.unreadCount > 0 ? (
+                              <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-accent px-1 font-mono text-[9px] font-semibold text-accent-ink">
+                                {chat.unreadCount}
+                              </span>
+                            ) : null}
+                            <span className="font-mono text-[9px] text-faint">
+                              {formatRelative(chat.lastMessageAt)}
+                            </span>
                           </span>
                         </div>
                         <p className="mt-0.5 line-clamp-1 text-[11px] text-muted">
@@ -222,7 +329,7 @@ export function ChatWorkspace() {
                     {selectedChat.phone ? `+${selectedChat.phone}` : selectedChat.jid}
                   </p>
                 </div>
-                <Badge tone={whatsapp.status === 'connected' ? 'success' : 'neutral'} dot>
+                <Badge tone={whatsappTone(whatsapp.status)} dot>
                   {statusMeta.label}
                 </Badge>
               </div>

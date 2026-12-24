@@ -1,49 +1,97 @@
 import { useState } from 'react';
-import { Clock, LogOut, MessageCircle, QrCode, RefreshCw, ShieldCheck, Smartphone } from 'lucide-react';
+import {
+  AlertTriangle,
+  Clock,
+  LogOut,
+  MessageCircle,
+  PlugZap,
+  QrCode,
+  RefreshCw,
+  RotateCcw,
+  ShieldCheck,
+  Smartphone,
+  WifiOff,
+} from 'lucide-react';
 import { useRealtime } from '../../context/RealtimeContext';
 import { useToast } from '../../context/ToastContext';
 import { api, apiError } from '../../lib/api';
-import { WHATSAPP_STATUS_META, formatDate, initials } from '../../lib/format';
+import { WHATSAPP_STATUS_META, formatDate, initials, whatsappTone } from '../../lib/format';
 import { useApiQuery } from '../../lib/useApi';
 import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { StatusDot } from '../ui/StatusDot';
 
+// Socket backend masih hidup pada status ini → tombol "Hubungkan" tidak boleh
+// meminta backend membuat socket baru (backend juga idempoten).
+const LIVE_STATUSES = ['connecting', 'qr', 'connected'];
+
 export function ConnectionPanel() {
-  const { whatsapp } = useRealtime();
+  const { whatsapp, setWhatsapp, refreshWhatsAppStatus } = useRealtime();
   const toast = useToast();
   const settingsQuery = useApiQuery('/settings');
-  const [busy, setBusy] = useState(false);
-  const [confirmLogout, setConfirmLogout] = useState(false);
+  const [busy, setBusy] = useState(null);
+  const [confirmAction, setConfirmAction] = useState(null); // 'disconnect' | 'reset' | null
 
   const status = whatsapp.status || 'disconnected';
   const meta = WHATSAPP_STATUS_META[status] || WHATSAPP_STATUS_META.disconnected;
-  const tone = status === 'connected' ? 'success' : ['qr', 'connecting'].includes(status) ? 'warning' : 'neutral';
+  const tone = whatsappTone(status);
   const bot = settingsQuery.data?.bot;
+  const attempt = whatsapp.reconnectAttempt || 1;
+  const maxAttempts = whatsapp.maxReconnectAttempts || 6;
 
   const connect = async () => {
-    setBusy(true);
+    if (LIVE_STATUSES.includes(status)) {
+      // Sesi sudah berjalan / menunggu scan — cukup sinkronkan status, jangan trigger connect baru.
+      await refreshWhatsAppStatus();
+      return;
+    }
+    setBusy('connect');
     try {
-      await api.post('/whatsapp/connect');
+      const response = await api.post('/whatsapp/connect');
+      if (response.data) setWhatsapp(response.data);
       toast.info('Memulai sesi WhatsApp', 'QR akan muncul di panel ini begitu tersedia.');
     } catch (error) {
       toast.error('Gagal memulai sesi', apiError(error));
     } finally {
-      setBusy(false);
+      setBusy(null);
     }
   };
 
-  const logout = async () => {
-    setBusy(true);
+  const refresh = async () => {
+    setBusy('refresh');
     try {
-      await api.post('/whatsapp/logout');
-      toast.success('Sesi WhatsApp diputus', 'Scan QR kembali untuk menghubungkan akun lain.');
-      setConfirmLogout(false);
-    } catch (error) {
-      toast.error('Gagal logout', apiError(error));
+      await refreshWhatsAppStatus();
     } finally {
-      setBusy(false);
+      setBusy(null);
+    }
+  };
+
+  const disconnect = async () => {
+    setBusy('disconnect');
+    try {
+      const response = await api.post('/whatsapp/disconnect');
+      if (response.data) setWhatsapp(response.data);
+      toast.success('Bot diputuskan', 'Sesi tersimpan. Klik "Hubungkan WhatsApp" untuk menyambung lagi.');
+      setConfirmAction(null);
+    } catch (error) {
+      toast.error('Gagal memutuskan bot', apiError(error));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const resetSession = async () => {
+    setBusy('reset');
+    try {
+      const response = await api.post('/whatsapp/reset');
+      if (response.data) setWhatsapp(response.data);
+      toast.success('Sesi direset', 'Sesi lama dihapus. QR baru sedang disiapkan.');
+      setConfirmAction(null);
+    } catch (error) {
+      toast.error('Gagal mereset sesi', apiError(error));
+    } finally {
+      setBusy(null);
     }
   };
 
@@ -77,15 +125,26 @@ export function ConnectionPanel() {
               <Clock size={12} />
               Terhubung sejak {formatDate(whatsapp.connectedAt, { withTime: true })}
             </p>
-            <Button
-              variant="danger-ghost"
-              size="sm"
-              icon={LogOut}
-              className="mt-3 w-full"
-              onClick={() => setConfirmLogout(true)}
-            >
-              Putuskan sesi
-            </Button>
+            <div className="mt-3 grid gap-2">
+              <Button
+                variant="danger-ghost"
+                size="sm"
+                icon={LogOut}
+                className="w-full"
+                onClick={() => setConfirmAction('disconnect')}
+              >
+                Putuskan
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                icon={RotateCcw}
+                className="w-full"
+                onClick={() => setConfirmAction('reset')}
+              >
+                Reset Sesi
+              </Button>
+            </div>
           </div>
         ) : status === 'qr' ? (
           <div className="space-y-3">
@@ -105,9 +164,27 @@ export function ConnectionPanel() {
               Buka WhatsApp → Perangkat tertaut → Tautkan perangkat, lalu arahkan kamera ke QR ini. QR diperbarui
               otomatis.
             </p>
-            <Button variant="secondary" size="sm" icon={RefreshCw} className="w-full" onClick={connect} loading={busy}>
-              Muat ulang QR
-            </Button>
+            <div className="grid gap-2">
+              <Button
+                variant="secondary"
+                size="sm"
+                icon={RefreshCw}
+                className="w-full"
+                onClick={refresh}
+                loading={busy === 'refresh'}
+              >
+                Segarkan QR
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                icon={LogOut}
+                className="w-full"
+                onClick={() => setConfirmAction('disconnect')}
+              >
+                Batalkan
+              </Button>
+            </div>
           </div>
         ) : status === 'connecting' ? (
           <div className="flex flex-col items-center gap-3 rounded-field border border-line bg-surface-muted/50 px-4 py-10 text-center">
@@ -118,6 +195,141 @@ export function ConnectionPanel() {
             <p className="max-w-[240px] text-[11px] leading-relaxed text-muted">
               Tunggu beberapa detik. QR akan tampil di sini jika sesi baru diperlukan.
             </p>
+            <Button variant="ghost" size="sm" icon={LogOut} onClick={() => setConfirmAction('disconnect')}>
+              Batalkan
+            </Button>
+          </div>
+        ) : null}
+
+        {status === 'reconnecting' ? (
+          <div className="space-y-3 rounded-field border border-warning/30 bg-warning-soft/60 p-4">
+            <div className="flex items-center gap-2">
+              <WifiOff size={15} className="text-warning" />
+              <p className="text-xs font-semibold text-ink">Menyambung ulang otomatis</p>
+              <StatusDot tone="warning" pulse />
+            </div>
+            <p className="text-[11px] leading-relaxed text-muted">
+              Percobaan {attempt} dari {maxAttempts}. Jeda antar-percobaan bertambah otomatis (exponential backoff, maks
+              60 detik).
+            </p>
+            <Button
+              variant="secondary"
+              size="sm"
+              icon={PlugZap}
+              className="w-full"
+              onClick={connect}
+              loading={busy === 'connect'}
+            >
+              Sambungkan sekarang
+            </Button>
+          </div>
+        ) : status === 'replaced' ? (
+          <div className="space-y-3 rounded-field border border-danger/25 bg-danger-soft/60 p-4">
+            <div className="flex items-center gap-2">
+              <AlertTriangle size={15} className="text-danger" />
+              <p className="text-xs font-semibold text-ink">Sesi digantikan</p>
+            </div>
+            <p className="text-[11px] leading-relaxed text-muted">
+              Perangkat atau proses lain memakai sesi WhatsApp yang sama. Auto-reconnect dihentikan agar tidak saling
+              menendang.
+            </p>
+            <div className="grid gap-2">
+              <Button
+                variant="secondary"
+                size="sm"
+                icon={PlugZap}
+                className="w-full"
+                onClick={connect}
+                loading={busy === 'connect'}
+              >
+                Hubungkan Lagi
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                icon={RotateCcw}
+                className="w-full"
+                onClick={() => setConfirmAction('reset')}
+              >
+                Reset Sesi
+              </Button>
+            </div>
+          </div>
+        ) : status === 'need_rescan' ? (
+          <div className="space-y-3 rounded-field border border-danger/25 bg-danger-soft/60 p-4">
+            <div className="flex items-center gap-2">
+              <AlertTriangle size={15} className="text-danger" />
+              <p className="text-xs font-semibold text-ink">Perlu scan ulang</p>
+            </div>
+            <p className="text-[11px] leading-relaxed text-muted">
+              Sesi WhatsApp lama sudah tidak berlaku. Hapus sesi lama lalu pindai QR baru.
+            </p>
+            <Button
+              size="sm"
+              icon={QrCode}
+              className="w-full"
+              onClick={() => setConfirmAction('reset')}
+              loading={busy === 'reset'}
+            >
+              Reset Sesi &amp; Scan QR
+            </Button>
+          </div>
+        ) : null}
+
+        {status === 'error' ? (
+          <div className="space-y-3 rounded-field border border-danger/25 bg-danger-soft/60 p-4">
+            <div className="flex items-center gap-2">
+              <AlertTriangle size={15} className="text-danger" />
+              <p className="text-xs font-semibold text-ink">Gagal menyambung</p>
+            </div>
+            <p className="text-[11px] leading-relaxed text-muted">
+              Auto-reconnect sudah mencapai batas percobaan dan dihentikan. Periksa koneksi lalu coba lagi.
+            </p>
+            <div className="grid gap-2">
+              <Button
+                variant="secondary"
+                size="sm"
+                icon={RefreshCw}
+                className="w-full"
+                onClick={connect}
+                loading={busy === 'connect'}
+              >
+                Coba Sambungkan Lagi
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                icon={RotateCcw}
+                className="w-full"
+                onClick={() => setConfirmAction('reset')}
+              >
+                Reset Sesi
+              </Button>
+            </div>
+          </div>
+        ) : status === 'conflict' ? (
+          <div className="space-y-3 rounded-field border border-danger/25 bg-danger-soft/60 p-4">
+            <div className="flex items-center gap-2">
+              <AlertTriangle size={15} className="text-danger" />
+              <p className="text-xs font-semibold text-ink">Sesi dipakai proses lain</p>
+            </div>
+            <p className="text-[11px] leading-relaxed text-muted">
+              Hentikan proses Node/WArsip lain yang masih berjalan, lalu sambungkan ulang.
+            </p>
+            <Button
+              variant="secondary"
+              size="sm"
+              icon={RefreshCw}
+              className="w-full"
+              onClick={connect}
+              loading={busy === 'connect'}
+            >
+              Coba Sambungkan Lagi
+            </Button>
+          </div>
+        ) : status === 'connected' ? (
+          <div className="rounded-field border border-line bg-surface-muted/50 px-4 py-6 text-center">
+            <p className="text-xs text-muted">Terhubung, memuat detail akun…</p>
           </div>
         ) : (
           <div className="flex flex-col items-center gap-3 rounded-field border border-line bg-surface-muted/50 px-4 py-8 text-center">
@@ -128,8 +340,11 @@ export function ConnectionPanel() {
             <p className="max-w-[260px] text-[11px] leading-relaxed text-muted">
               Hubungkan akun WhatsApp untuk mulai menerima file dan mengarsipkannya langsung dari chat.
             </p>
-            <Button icon={QrCode} onClick={connect} loading={busy} className="mt-1">
+            <Button icon={QrCode} onClick={connect} loading={busy === 'connect'} className="mt-1">
               Hubungkan WhatsApp
+            </Button>
+            <Button variant="ghost" size="sm" icon={RotateCcw} onClick={() => setConfirmAction('reset')}>
+              Reset Sesi
             </Button>
           </div>
         )}
@@ -177,16 +392,22 @@ export function ConnectionPanel() {
       </div>
 
       <ConfirmDialog
-        open={confirmLogout}
-        onClose={() => setConfirmLogout(false)}
-        onConfirm={logout}
-        loading={busy}
-        title="Putuskan sesi WhatsApp?"
-        description="Folder sesi autentikasi akan dihapus. Anda perlu scan QR ulang untuk menyambung."
-        confirmLabel="Ya, putuskan"
+        open={Boolean(confirmAction)}
+        onClose={() => setConfirmAction(null)}
+        onConfirm={confirmAction === 'reset' ? resetSession : disconnect}
+        loading={busy === 'disconnect' || busy === 'reset'}
+        title={confirmAction === 'reset' ? 'Reset sesi WhatsApp?' : 'Putuskan bot WhatsApp?'}
+        description={
+          confirmAction === 'reset'
+            ? 'Folder sesi autentikasi akan dihapus dan QR baru akan dibuat. Anda perlu scan QR ulang.'
+            : 'Koneksi bot dihentikan sementara. Sesi tetap tersimpan sehingga bisa disambung lagi tanpa scan QR.'
+        }
+        confirmLabel={confirmAction === 'reset' ? 'Ya, reset sesi' : 'Ya, putuskan'}
       >
         <p className="text-xs leading-relaxed text-muted">
-          Chat dan file yang sudah diarsipkan tetap tersimpan. Hanya koneksi WhatsApp yang diputus.
+          {confirmAction === 'reset'
+            ? 'Chat dan file yang sudah diarsipkan tetap tersimpan. Hanya sesi WhatsApp lama yang dihapus.'
+            : 'Chat dan file yang sudah diarsipkan tetap tersimpan. Bot tidak menerima pesan sampai disambungkan lagi.'}
         </p>
       </ConfirmDialog>
     </section>

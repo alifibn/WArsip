@@ -6,7 +6,7 @@ import { CategoryBreakdown } from '../components/dashboard/CategoryBreakdown';
 import { RecentFilesPanel } from '../components/dashboard/RecentFilesPanel';
 import { StatCards } from '../components/dashboard/StatCards';
 import { useRealtime, useLiveRefresh } from '../context/RealtimeContext';
-import { WHATSAPP_STATUS_META } from '../lib/format';
+import { isWhatsAppBusy, WHATSAPP_STATUS_META, whatsappTone } from '../lib/format';
 import { useApiQuery } from '../lib/useApi';
 import { Button } from '../components/ui/Button';
 import { PageHeader } from '../components/ui/PageHeader';
@@ -26,8 +26,7 @@ export default function DashboardPage() {
   }).format(new Date());
 
   const statusMeta = WHATSAPP_STATUS_META[whatsapp.status] || WHATSAPP_STATUS_META.disconnected;
-  const statusTone =
-    whatsapp.status === 'connected' ? 'success' : ['qr', 'connecting'].includes(whatsapp.status) ? 'warning' : 'neutral';
+  const statusTone = whatsappTone(whatsapp.status);
 
   return (
     <div className="space-y-6">
@@ -83,7 +82,7 @@ export default function DashboardPage() {
               <p className="text-sm font-semibold text-ink">
                 {whatsapp.status === 'connected' ? 'WhatsApp bot aktif' : 'Arsipkan langsung dari WhatsApp'}
               </p>
-              <StatusDot tone={statusTone} pulse={['qr', 'connecting'].includes(whatsapp.status)} />
+              <StatusDot tone={statusTone} pulse={isWhatsAppBusy(whatsapp.status)} />
               <span className="font-mono text-[9px] uppercase tracking-[0.14em] text-faint">{statusMeta.label}</span>
             </div>
             <p className="mt-1 max-w-2xl text-xs leading-relaxed text-muted">

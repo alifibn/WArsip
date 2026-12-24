@@ -5,6 +5,18 @@
 --  Hierarki : Perusahaan → Kategori → Subfolder → File
 --  Pemakaian:
 --    mysql -u root -p < database/schema.sql
+--
+--  ATURAN PENTING (Fase 11 — Persistensi Riwayat Chat):
+--  1. Skrip ini 100% IDEMPOTEN: seluruh tabel memakai
+--     `CREATE TABLE IF NOT EXISTS` — TIDAK ADA `DROP TABLE`.
+--     Mengimpor ulang skema untuk update kode TIDAK PERNAH
+--     menghapus data arsip maupun riwayat chat WhatsApp.
+--  2. Riwayat chat WhatsApp disimpan permanen di MySQL pada
+--     tabel `whatsapp_chats` + `whatsapp_messages`
+--     (bukan di memori RAM / state React).
+--  3. Migrasi dari tabel lama `wa_chats` / `wa_messages`
+--     dijalankan otomatis oleh `npm run migrate` (lihat
+--     backend/src/db/migrate.js) — aditif, tanpa TRUNCATE/DROP.
 -- ============================================================
 
 CREATE DATABASE IF NOT EXISTS warsip
@@ -13,23 +25,11 @@ CREATE DATABASE IF NOT EXISTS warsip
 
 USE warsip;
 
-SET FOREIGN_KEY_CHECKS = 0;
-DROP TABLE IF EXISTS wa_messages;
-DROP TABLE IF EXISTS wa_chats;
-DROP TABLE IF EXISTS activities;
-DROP TABLE IF EXISTS files;
-DROP TABLE IF EXISTS folders;
-DROP TABLE IF EXISTS categories;
-DROP TABLE IF EXISTS companies;
-DROP TABLE IF EXISTS settings;
-DROP TABLE IF EXISTS users;
-SET FOREIGN_KEY_CHECKS = 1;
-
 -- ------------------------------------------------------------
 -- Perusahaan (level tertinggi arsip)
 -- slug dipakai sebagai nama folder fisik di storage/
 -- ------------------------------------------------------------
-CREATE TABLE companies (
+CREATE TABLE IF NOT EXISTS companies (
   id          INT UNSIGNED NOT NULL AUTO_INCREMENT,
   name        VARCHAR(160) NOT NULL,
   slug        VARCHAR(100) NOT NULL,
@@ -47,7 +47,7 @@ CREATE TABLE companies (
 -- Kategori utama di bawah sebuah perusahaan
 -- slug dipakai sebagai nama folder fisik di storage/
 -- ------------------------------------------------------------
-CREATE TABLE categories (
+CREATE TABLE IF NOT EXISTS categories (
   id          INT UNSIGNED NOT NULL AUTO_INCREMENT,
   company_id  INT UNSIGNED NOT NULL,
   name        VARCHAR(120) NOT NULL,
@@ -67,7 +67,7 @@ CREATE TABLE categories (
 -- Folder & subfolder bertingkat di dalam sebuah kategori
 -- parent_id NULL berarti folder induk langsung di bawah kategori
 -- ------------------------------------------------------------
-CREATE TABLE folders (
+CREATE TABLE IF NOT EXISTS folders (
   id          INT UNSIGNED NOT NULL AUTO_INCREMENT,
   category_id INT UNSIGNED NOT NULL,
   parent_id   INT UNSIGNED NULL,
@@ -89,7 +89,7 @@ CREATE TABLE folders (
 --                 (company_slug/category_slug/subfolder.../filename)
 -- thumbnail_file: nama file di dalam storage/.thumbnails/
 -- ------------------------------------------------------------
-CREATE TABLE files (
+CREATE TABLE IF NOT EXISTS files (
   id             INT UNSIGNED NOT NULL AUTO_INCREMENT,
   uuid           CHAR(36) NOT NULL,
   company_id     INT UNSIGNED NOT NULL,
@@ -134,7 +134,7 @@ CREATE TABLE files (
 -- ------------------------------------------------------------
 -- Log aktivitas (dashboard "Aktivitas Terbaru")
 -- ------------------------------------------------------------
-CREATE TABLE activities (
+CREATE TABLE IF NOT EXISTS activities (
   id          BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
   type        VARCHAR(40) NOT NULL,
   title       VARCHAR(255) NOT NULL,
@@ -151,49 +151,57 @@ CREATE TABLE activities (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ------------------------------------------------------------
--- WhatsApp: daftar chat & riwayat pesan (untuk halaman Chat)
+-- WhatsApp: riwayat chat PERMANEN (persistence layer halaman /whatsapp)
+--   whatsapp_chats    : daftar kontak / room percakapan
+--   whatsapp_messages : seluruh pesan masuk (user) & balasan bot
+-- Data TIDAK BOLEH dihapus oleh seeder / migrasi / startup server.
 -- ------------------------------------------------------------
-CREATE TABLE wa_chats (
+CREATE TABLE IF NOT EXISTS whatsapp_chats (
   id              INT UNSIGNED NOT NULL AUTO_INCREMENT,
-  jid             VARCHAR(120) NOT NULL,
-  name            VARCHAR(160) NOT NULL,
-  phone           VARCHAR(40) NULL,
+  jid             VARCHAR(128) NOT NULL,
+  phone_number    VARCHAR(32) NULL,
+  contact_name    VARCHAR(150) NULL,
   is_group        TINYINT(1) NOT NULL DEFAULT 0,
-  last_message    VARCHAR(500) NULL,
+  last_message    TEXT NULL,
   last_message_at DATETIME NULL,
+  unread_count    INT UNSIGNED NOT NULL DEFAULT 0,
   created_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (id),
-  UNIQUE KEY uq_wa_chats_jid (jid),
-  KEY idx_wa_chats_last (last_message_at)
+  UNIQUE KEY uq_whatsapp_chats_jid (jid),
+  KEY idx_whatsapp_chats_phone (phone_number),
+  KEY idx_whatsapp_chats_last (last_message_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-CREATE TABLE wa_messages (
-  id            BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
-  chat_id       INT UNSIGNED NOT NULL,
-  direction     ENUM('in','out') NOT NULL,
-  message_type  VARCHAR(30) NOT NULL DEFAULT 'text',
-  body          TEXT NULL,
-  media_name    VARCHAR(255) NULL,
-  media_mime    VARCHAR(150) NULL,
-  media_path    VARCHAR(1024) NULL,
-  media_size    BIGINT UNSIGNED NULL,
-  wa_message_id VARCHAR(120) NULL,
-  file_id       INT UNSIGNED NULL,
-  created_at    DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+CREATE TABLE IF NOT EXISTS whatsapp_messages (
+  id               BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  chat_id          INT UNSIGNED NOT NULL,
+  wa_message_id    VARCHAR(128) NULL,
+  sender_type      ENUM('user','bot','system') NOT NULL DEFAULT 'user',
+  message_type     ENUM('text','image','document','video','audio','other') NOT NULL DEFAULT 'text',
+  body             LONGTEXT NULL,
+  file_name        VARCHAR(255) NULL,
+  file_size        BIGINT UNSIGNED NULL,
+  mime_type        VARCHAR(120) NULL,
+  media_path       VARCHAR(1024) NULL,
+  archived_file_id INT UNSIGNED NULL,
+  `timestamp`      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  created_at       DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (id),
-  KEY idx_wa_messages_chat (chat_id, created_at),
-  KEY idx_wa_messages_file (file_id),
-  CONSTRAINT fk_wa_messages_chat FOREIGN KEY (chat_id)
-    REFERENCES wa_chats (id) ON DELETE CASCADE,
-  CONSTRAINT fk_wa_messages_file FOREIGN KEY (file_id)
+  UNIQUE KEY uq_whatsapp_messages_wa_id (wa_message_id),
+  KEY idx_whatsapp_messages_chat_time (chat_id, `timestamp`),
+  KEY idx_whatsapp_messages_time (`timestamp`),
+  KEY idx_whatsapp_messages_file (archived_file_id),
+  CONSTRAINT fk_whatsapp_messages_chat FOREIGN KEY (chat_id)
+    REFERENCES whatsapp_chats (id) ON DELETE CASCADE,
+  CONSTRAINT fk_whatsapp_messages_file FOREIGN KEY (archived_file_id)
     REFERENCES files (id) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ------------------------------------------------------------
 -- Pengaturan sistem (key-value)
 -- ------------------------------------------------------------
-CREATE TABLE settings (
+CREATE TABLE IF NOT EXISTS settings (
   setting_key   VARCHAR(80) NOT NULL,
   setting_value TEXT NOT NULL,
   updated_at    DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
@@ -203,7 +211,7 @@ CREATE TABLE settings (
 -- ------------------------------------------------------------
 -- Akun admin (bootstrap dari .env, perubahan password disimpan di sini)
 -- ------------------------------------------------------------
-CREATE TABLE users (
+CREATE TABLE IF NOT EXISTS users (
   id            INT UNSIGNED NOT NULL AUTO_INCREMENT,
   username      VARCHAR(80) NOT NULL,
   password_hash VARCHAR(255) NOT NULL,

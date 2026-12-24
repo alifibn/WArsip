@@ -3,13 +3,12 @@ import { ChatWorkspace } from '../components/whatsapp/ChatWorkspace';
 import { Badge } from '../components/ui/Badge';
 import { PageHeader } from '../components/ui/PageHeader';
 import { useRealtime } from '../context/RealtimeContext';
-import { WHATSAPP_STATUS_META } from '../lib/format';
+import { WHATSAPP_STATUS_META, whatsappTone } from '../lib/format';
 
 export default function WhatsAppPage() {
   const { whatsapp } = useRealtime();
   const meta = WHATSAPP_STATUS_META[whatsapp.status] || WHATSAPP_STATUS_META.disconnected;
-  const tone =
-    whatsapp.status === 'connected' ? 'success' : ['qr', 'connecting'].includes(whatsapp.status) ? 'warning' : 'neutral';
+  const tone = whatsappTone(whatsapp.status);
 
   return (
     <div className="flex h-[calc(100vh-9.5rem)] min-h-[540px] flex-col gap-4 overflow-hidden">

@@ -3,7 +3,7 @@ import { LogOut, PanelLeftClose, PanelLeftOpen, X } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useRealtime } from '../../context/RealtimeContext';
 import { NAV_SECTIONS } from '../../lib/navigation';
-import { initials } from '../../lib/format';
+import { initials, isWhatsAppBusy, whatsappTone } from '../../lib/format';
 import { cn } from '../../lib/cn';
 import { LogoMark } from './LogoMark';
 import { StatusDot } from '../ui/StatusDot';
@@ -12,8 +12,7 @@ export function Sidebar({ collapsed, onToggleCollapse, mobileOpen, onCloseMobile
   const { admin, logout } = useAuth();
   const { whatsapp } = useRealtime();
 
-  const whatsappTone =
-    whatsapp.status === 'connected' ? 'success' : ['qr', 'connecting'].includes(whatsapp.status) ? 'warning' : 'neutral';
+  const statusTone = whatsappTone(whatsapp.status);
 
   return (
     <>
@@ -87,7 +86,7 @@ export function Sidebar({ collapsed, onToggleCollapse, mobileOpen, onCloseMobile
                       <span className={cn('truncate', collapsed && 'lg:sr-only')}>{item.label}</span>
                       {item.showWhatsAppStatus ? (
                         <span className={cn('ml-auto', collapsed && 'lg:absolute lg:right-2 lg:top-2 lg:ml-0')}>
-                          <StatusDot tone={whatsappTone} pulse={['qr', 'connecting'].includes(whatsapp.status)} />
+                          <StatusDot tone={statusTone} pulse={isWhatsAppBusy(whatsapp.status)} />
                         </span>
                       ) : null}
                     </NavLink>

@@ -79,7 +79,22 @@ export const WHATSAPP_STATUS_META = {
   connecting: { label: 'Menghubungkan…', tone: 'warning' },
   qr: { label: 'Menunggu scan QR', tone: 'warning' },
   connected: { label: 'Terhubung', tone: 'success' },
+  reconnecting: { label: 'Menghubungkan ulang…', tone: 'warning' },
+  replaced: { label: 'Sesi digantikan', tone: 'danger' },
+  need_rescan: { label: 'Perlu scan ulang', tone: 'danger' },
+  error: { label: 'Gagal menyambung', tone: 'danger' },
+  conflict: { label: 'Sesi dipakai proses lain', tone: 'danger' },
 };
+
+/** Tone badge/status dot untuk status WhatsApp Bot. */
+export function whatsappTone(status) {
+  return (WHATSAPP_STATUS_META[status] || WHATSAPP_STATUS_META.disconnected).tone;
+}
+
+/** Status transisi: dot diberi animasi pulse. */
+export function isWhatsAppBusy(status) {
+  return ['qr', 'connecting', 'reconnecting'].includes(status);
+}
 
 export const SOURCE_LABEL = {
   dashboard: 'Dashboard',

@@ -67,6 +67,9 @@ export const env = {
   botMaxFileSizeMb: int('BOT_MAX_FILE_SIZE_MB', 50),
   botSessionTimeoutSeconds: int('BOT_SESSION_TIMEOUT_SECONDS', 60),
 
+  // Log khusus WhatsApp Bot: `info` (default) atau `debug` untuk diagnosis Baileys.
+  whatsappLogLevel: process.env.WHATSAPP_LOG_LEVEL || 'info',
+
   logLevel: process.env.LOG_LEVEL || 'info',
 };
 

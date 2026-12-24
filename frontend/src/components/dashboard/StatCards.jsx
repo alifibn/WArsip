@@ -1,6 +1,6 @@
 import { Link } from 'react-router-dom';
 import { ArrowUpRight, Files, FolderTree, HardDrive, MessageCircle } from 'lucide-react';
-import { formatBytes, formatNumber, WHATSAPP_STATUS_META } from '../../lib/format';
+import { formatBytes, formatNumber, isWhatsAppBusy, WHATSAPP_STATUS_META, whatsappTone } from '../../lib/format';
 import { StatusDot } from '../ui/StatusDot';
 import { Skeleton } from '../ui/Skeleton';
 import { cn } from '../../lib/cn';
@@ -80,8 +80,7 @@ export function StatCards({ stats, whatsapp, loading }) {
   }
 
   const statusMeta = WHATSAPP_STATUS_META[whatsapp?.status] || WHATSAPP_STATUS_META.disconnected;
-  const statusTone =
-    whatsapp?.status === 'connected' ? 'success' : ['qr', 'connecting'].includes(whatsapp?.status) ? 'warning' : 'neutral';
+  const statusTone = whatsappTone(whatsapp?.status);
 
   return (
     <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
@@ -120,7 +119,7 @@ export function StatCards({ stats, whatsapp, loading }) {
           </span>
         </div>
         <div className="mt-3 flex items-center gap-2">
-          <StatusDot tone={statusTone} pulse={['qr', 'connecting'].includes(whatsapp?.status)} />
+          <StatusDot tone={statusTone} pulse={isWhatsAppBusy(whatsapp?.status)} />
           <span className="text-[17px] font-semibold tracking-tight">{statusMeta.label}</span>
         </div>
         <p className="mt-2 truncate text-[11px] text-muted">

@@ -493,9 +493,10 @@ async function resetDatabase() {
   const connection = await pool.getConnection();
   try {
     await connection.query('SET FOREIGN_KEY_CHECKS = 0');
+    // PERHATIAN: tabel riwayat chat (`whatsapp_chats` / `whatsapp_messages`)
+    // SENGAJA TIDAK ada di daftar ini. Riwayat percakapan bot adalah arsip
+    // permanen — seeder ulang tidak boleh menghapusnya.
     for (const table of [
-      'wa_messages',
-      'wa_chats',
       'activities',
       'files',
       'folders',
@@ -505,6 +506,14 @@ async function resetDatabase() {
       'users',
     ]) {
       await connection.query(`TRUNCATE TABLE ${table}`);
+    }
+    // File arsip dibuat ulang oleh seeder → kosongkan tautan arsip pada riwayat
+    // chat lama agar tidak menunjuk file yang sudah tidak ada. Riwayat pesan
+    // itu sendiri TIDAK dihapus.
+    try {
+      await connection.query('UPDATE whatsapp_messages SET archived_file_id = NULL WHERE archived_file_id IS NOT NULL');
+    } catch {
+      /* tabel whatsapp_messages belum ada (database baru) */
     }
   } finally {
     try {
@@ -682,12 +691,17 @@ async function main() {
   }
   process.stdout.write('\n');
 
-  console.log('  Membuat contoh percakapan WhatsApp...');
-  await seedWhatsAppDemo(seededFiles);
+  const [{ total: existingChats } = {}] = await query('SELECT COUNT(*) AS total FROM whatsapp_chats');
+  if (Number(existingChats || 0) > 0) {
+    console.log(`  Riwayat chat WhatsApp dipertahankan (${Number(existingChats)} chat — tidak disentuh seeder).`);
+  } else {
+    console.log('  Membuat contoh percakapan WhatsApp...');
+    await seedWhatsAppDemo(seededFiles);
+  }
 
   const [fileStats, chatStats, companyStats] = await Promise.all([
     query('SELECT COUNT(*) AS files, COALESCE(SUM(size_bytes), 0) AS bytes FROM files'),
-    query('SELECT COUNT(*) AS chats FROM wa_chats'),
+    query('SELECT COUNT(*) AS chats FROM whatsapp_chats'),
     query('SELECT COUNT(*) AS companies FROM companies'),
   ]);
 

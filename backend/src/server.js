@@ -5,6 +5,7 @@ import jwt from '@fastify/jwt';
 import rateLimit from '@fastify/rate-limit';
 import multipart from '@fastify/multipart';
 import { env } from './config/env.js';
+import { ensureWhatsAppSchema } from './db/migrate.js';
 import { closePool, pingDatabase } from './db/pool.js';
 import { registerAuth } from './plugins/auth.js';
 import { closeSocket, initSocket } from './realtime/socket.js';
@@ -78,6 +79,21 @@ async function main() {
     );
   } else {
     await ensureAdminBootstrap();
+    // Jamin tabel riwayat chat WhatsApp selalu tersedia sebelum bot jalan.
+    // Operasi ini ADITIF & idempoten — tidak pernah DROP/TRUNCATE riwayat.
+    try {
+      const schema = await ensureWhatsAppSchema({ log: (message) => fastify.log.info(message) });
+      if (schema.addedColumns.length || schema.addedIndexes.length) {
+        fastify.log.info(
+          `Skema WhatsApp diperbarui: kolom [${schema.addedColumns.join(', ') || '-'}], indeks [${schema.addedIndexes.join(', ') || '-'}]`,
+        );
+      }
+      fastify.log.info(
+        `Riwayat chat WhatsApp di MySQL: ${schema.totals.chats} chat, ${schema.totals.messages} pesan.`,
+      );
+    } catch (error) {
+      fastify.log.error(`Gagal menyiapkan skema riwayat chat WhatsApp: ${error.message}`);
+    }
   }
 
   initSocket(fastify);

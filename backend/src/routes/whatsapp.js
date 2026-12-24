@@ -1,42 +1,68 @@
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
-import { execute, queryOne } from '../db/pool.js';
+import { queryOne } from '../db/pool.js';
 import { emitEvent } from '../realtime/socket.js';
 import { badRequest, notFound } from '../utils/errors.js';
 import { inboxPath, randomUuid, resolveStoredPath, safeUnlink } from '../utils/paths.js';
 import { toInt } from '../utils/validate.js';
 import { ingestFile } from '../services/fileService.js';
-import { connectWhatsApp, getWhatsAppStatus, logoutWhatsApp } from '../services/whatsapp/waManager.js';
-import { listChats, listMessages, serializeChat } from '../services/whatsapp/waStore.js';
+import {
+  connectWhatsApp,
+  disconnectWhatsApp,
+  getWhatsAppStatus,
+  logoutWhatsApp,
+  resetWhatsApp,
+} from '../services/whatsapp/waManager.js';
+import {
+  attachArchivedFile,
+  getChatById,
+  getMessageRow,
+  listChats,
+  listMessages,
+  markChatRead,
+} from '../services/whatsapp/waStore.js';
 
 export default async function whatsappRoutes(fastify) {
   fastify.addHook('preHandler', fastify.authenticate);
 
   fastify.get('/status', async () => getWhatsAppStatus());
+  // Idempoten: bila socket sudah aktif (connecting/QR/connected) tidak membuat socket baru.
   fastify.post('/connect', async () => connectWhatsApp());
+  // Putuskan bot tanpa menghapus sesi (bisa disambung lagi tanpa scan QR).
+  fastify.post('/disconnect', async () => disconnectWhatsApp({ actor: 'admin' }));
+  // Logout total: hapus folder sesi (wajib scan QR ulang).
   fastify.post('/logout', async () => logoutWhatsApp({ actor: 'admin' }));
+  // Reset Sesi: hapus sesi lama lalu langsung siapkan QR baru.
+  fastify.post('/reset', async () => resetWhatsApp({ actor: 'admin' }));
 
+  // Riwayat chat dibaca 100% dari MySQL (tidak ada cache memori) sehingga
+  // tetap lengkap setelah backend restart maupun halaman di-refresh.
   fastify.get('/chats', async () => ({ chats: await listChats() }));
 
   fastify.get('/chats/:chatId/messages', async (request) => {
     const chatId = toInt(request.params.chatId, { min: 1, required: true, label: 'ID chat' });
-    const limit = toInt(request.query?.limit, { min: 1, max: 500, fallback: 150, label: 'Limit' });
-    const chatRow = await queryOne('SELECT * FROM wa_chats WHERE id = ?', [chatId]);
-    if (!chatRow) throw notFound('Chat tidak ditemukan');
-    return { chat: serializeChat(chatRow), messages: await listMessages(chatId, limit) };
+    const limit = toInt(request.query?.limit, { min: 1, max: 500, fallback: 200, label: 'Limit' });
+    const beforeId = toInt(request.query?.beforeId, { min: 1, fallback: null, label: 'beforeId' });
+    const chat = await getChatById(chatId);
+    if (!chat) throw notFound('Chat tidak ditemukan');
+    const { messages, hasMore } = await listMessages(chatId, { limit, beforeId });
+    // Room sudah dibuka admin → tandai terbaca (unread_count = 0).
+    if (!beforeId) await markChatRead(chatId);
+    return { chat: beforeId ? chat : { ...chat, unreadCount: 0 }, messages, hasMore };
   });
 
-  // Ambil media dari sebuah pesan (inline)
+  // Ambil media dari sebuah pesan (inline) — metadata dibaca dari MySQL
+  // sehingga tombol "Buka"/"Unduh" tetap berfungsi setelah server restart.
   fastify.get('/messages/:messageId/media', async (request, reply) => {
     const messageId = toInt(request.params.messageId, { min: 1, required: true, label: 'ID pesan' });
-    const message = await queryOne('SELECT * FROM wa_messages WHERE id = ?', [messageId]);
+    const message = await getMessageRow(messageId);
     if (!message) throw notFound('Pesan tidak ditemukan');
     if (!message.media_path) throw notFound('Media pesan ini sudah tidak tersedia');
     const abs = resolveStoredPath(message.media_path);
     if (!fs.existsSync(abs)) throw notFound('File media tidak ditemukan di penyimpanan');
-    const name = message.media_name || 'media';
+    const name = message.file_name || 'media';
     const ascii = name.replace(/[^\x20-\x7E]/g, '_').replace(/["\\]/g, '_');
-    reply.header('Content-Type', message.media_mime || 'application/octet-stream');
+    reply.header('Content-Type', message.mime_type || 'application/octet-stream');
     reply.header(
       'Content-Disposition',
       `inline; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(name)}`,
@@ -60,24 +86,21 @@ export default async function whatsappRoutes(fastify) {
         : toInt(body.folderId, { min: 1, label: 'Folder' });
     const customName = typeof body.name === 'string' && body.name.trim() ? body.name.trim() : null;
 
-    const message = await queryOne('SELECT * FROM wa_messages WHERE id = ?', [messageId]);
+    const message = await getMessageRow(messageId);
     if (!message) throw notFound('Pesan tidak ditemukan');
-    if (message.direction !== 'in' || !message.media_name) {
+    if (message.sender_type !== 'user' || !message.file_name) {
       throw badRequest('Pesan ini tidak memiliki media untuk diarsipkan');
     }
 
-    const chat = await queryOne('SELECT * FROM wa_chats WHERE id = ?', [message.chat_id]);
+    const chat = await getChatById(message.chat_id);
     let sourceAbs = null;
     let temporaryCopy = null;
 
-    if (message.file_id) {
+    if (message.archived_file_id) {
       // Salin dari file arsip asal (file asli tidak dipindahkan)
-      const archived = await queryOne(
-        'SELECT f.* FROM files f WHERE f.id = ?',
-        [message.file_id],
-      );
-      if (!archived) throw notFound('File arsip asal sudah tidak ada');
-      const originalAbs = resolveStoredPath(archived.relative_path);
+      const original = await queryOne('SELECT * FROM files WHERE id = ?', [message.archived_file_id]);
+      if (!original) throw notFound('File arsip asal sudah tidak ada');
+      const originalAbs = resolveStoredPath(original.relative_path);
       if (!fs.existsSync(originalAbs)) throw notFound('File arsip asal tidak ditemukan di penyimpanan');
       temporaryCopy = inboxPath(`${randomUuid()}.copy`);
       await fsp.copyFile(originalAbs, temporaryCopy);
@@ -91,7 +114,7 @@ export default async function whatsappRoutes(fastify) {
     try {
       const created = await ingestFile({
         sourcePath: sourceAbs,
-        originalName: message.media_name,
+        originalName: message.file_name,
         customName,
         companyId,
         categoryId,
@@ -102,12 +125,8 @@ export default async function whatsappRoutes(fastify) {
         actor: 'admin',
       });
 
-      if (!message.file_id) {
-        await execute('UPDATE wa_messages SET file_id = ?, media_path = ? WHERE id = ?', [
-          created.id,
-          created.relativePath,
-          message.id,
-        ]);
+      if (!message.archived_file_id) {
+        await attachArchivedFile(message.id, { fileId: created.id, mediaPath: created.relativePath });
         emitEvent('whatsapp:message:updated', {
           chatId: message.chat_id,
           messageId: message.id,

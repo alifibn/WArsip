@@ -4,7 +4,7 @@ import { useAuth } from '../../context/AuthContext';
 import { useRealtime } from '../../context/RealtimeContext';
 import { useTheme } from '../../context/ThemeContext';
 import { PAGE_META } from '../../lib/navigation';
-import { initials, WHATSAPP_STATUS_META } from '../../lib/format';
+import { initials, isWhatsAppBusy, WHATSAPP_STATUS_META, whatsappTone } from '../../lib/format';
 import { cn } from '../../lib/cn';
 import { Button } from '../ui/Button';
 import { StatusDot } from '../ui/StatusDot';
@@ -17,8 +17,7 @@ export function Topbar({ onOpenMobile }) {
   const { admin } = useAuth();
 
   const whatsappMeta = WHATSAPP_STATUS_META[whatsapp.status] || WHATSAPP_STATUS_META.disconnected;
-  const tone =
-    whatsapp.status === 'connected' ? 'success' : ['qr', 'connecting'].includes(whatsapp.status) ? 'warning' : 'neutral';
+  const tone = whatsappTone(whatsapp.status);
 
   return (
     <header className="sticky top-0 z-30 border-b border-line bg-bg/85 backdrop-blur-md">
@@ -47,7 +46,7 @@ export function Topbar({ onOpenMobile }) {
             className="hidden items-center gap-2 rounded-full border border-line bg-surface px-3 py-1.5 text-[11px] text-muted transition-colors hover:border-line-strong hover:text-ink sm:flex"
             title={whatsapp.lastError || whatsappMeta.label}
           >
-            <StatusDot tone={tone} pulse={['qr', 'connecting'].includes(whatsapp.status)} />
+            <StatusDot tone={tone} pulse={isWhatsAppBusy(whatsapp.status)} />
             <span className="max-w-[170px] truncate">
               {whatsapp.status === 'connected' && whatsapp.user ? whatsapp.user.name : whatsappMeta.label}
             </span>

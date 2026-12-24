@@ -32,9 +32,15 @@ export default async function authRoutes(fastify) {
     },
   );
 
-  fastify.get('/me', { preHandler: [fastify.authenticate] }, async (request) => ({
-    admin: { username: request.user.username },
-  }));
+  // Cek sesi bersifat opsional: 200 { admin: null } bila belum login (menghindari noise 401 di console).
+  fastify.get('/me', async (request) => {
+    try {
+      await request.jwtVerify();
+      return { admin: { username: request.user.username } };
+    } catch {
+      return { admin: null };
+    }
+  });
 
   fastify.post('/logout', async (request, reply) => {
     reply.clearCookie(AUTH_COOKIE, { path: '/' });

@@ -48,8 +48,8 @@ export function ConnectionPanel() {
   };
 
   return (
-    <section className="flex flex-col rounded-card border border-line bg-surface shadow-soft">
-      <div className="flex items-start justify-between gap-3 border-b border-line px-5 py-4">
+    <section className="flex h-full min-h-0 flex-col overflow-hidden rounded-card border border-line bg-surface shadow-soft">
+      <div className="flex shrink-0 items-start justify-between gap-3 border-b border-line px-5 py-4">
         <div>
           <p className="font-mono text-[10px] uppercase tracking-[0.18em] text-faint">Koneksi</p>
           <h2 className="mt-0.5 text-sm font-semibold text-ink">WhatsApp Web</h2>
@@ -59,7 +59,7 @@ export function ConnectionPanel() {
         </Badge>
       </div>
 
-      <div className="flex-1 space-y-4 p-5">
+      <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain p-5">
         {status === 'connected' && whatsapp.user ? (
           <div className="rounded-field border border-success/20 bg-success-soft/60 p-4">
             <div className="flex items-center gap-3">
@@ -150,8 +150,8 @@ export function ConnectionPanel() {
               <span className="mr-1 font-mono text-faint">02</span> Kirim file apa pun ke nomor bot.
             </li>
             <li>
-              <span className="mr-1 font-mono text-faint">03</span> Balas nomor folder lalu nama file (atau{' '}
-              <span className="font-mono">skip</span>).
+              <span className="mr-1 font-mono text-faint">03</span> Pilih perusahaan → kategori/subfolder → nama file
+              (atau <span className="font-mono">skip</span>).
             </li>
           </ol>
         </div>

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, Inbox, RefreshCw, Send } from 'lucide-react';
+import { ArrowDown, ArrowLeft, Inbox, RefreshCw, Send } from 'lucide-react';
 import { useRealtime, useLiveRefresh, useSocketEvent } from '../../context/RealtimeContext';
 import { formatRelative, initials, WHATSAPP_STATUS_META } from '../../lib/format';
 import { useApiQuery } from '../../lib/useApi';
@@ -10,11 +10,18 @@ import { Badge } from '../ui/Badge';
 import { ArchiveMediaDialog } from './ArchiveMediaDialog';
 import { MessageBubble } from './MessageBubble';
 
+const NEAR_BOTTOM_PX = 96;
+
 export function ChatWorkspace() {
   const { whatsapp } = useRealtime();
   const [selectedChatId, setSelectedChatId] = useState(null);
   const [archiveMessage, setArchiveMessage] = useState(null);
-  const bottomRef = useRef(null);
+  const [hasNewMessages, setHasNewMessages] = useState(false);
+
+  const scrollRef = useRef(null);
+  const nearBottomRef = useRef(true);
+  const pendingScrollRef = useRef(false);
+  const prevCountRef = useRef(0);
 
   const chatsQuery = useApiQuery('/whatsapp/chats');
   useLiveRefresh(['whatsapp:message', 'whatsapp:message:updated'], chatsQuery.refresh);
@@ -42,24 +49,89 @@ export function ChatWorkspace() {
 
   const selectedChat = chats.find((chat) => chat.id === selectedChatId) || null;
   const messages = messagesQuery.data?.messages ?? [];
+  const loadedChatId = messagesQuery.data?.chat?.id ?? null;
 
+  const jumpToBottom = (behavior = 'auto') => {
+    const element = scrollRef.current;
+    if (!element) return;
+    if (behavior === 'smooth') {
+      element.scrollTo({ top: element.scrollHeight, behavior: 'smooth' });
+    } else {
+      element.scrollTop = element.scrollHeight;
+    }
+    nearBottomRef.current = true;
+    setHasNewMessages(false);
+  };
+
+  // Pindah percakapan → siapkan lompatan otomatis ke pesan terakhir.
   useEffect(() => {
+    pendingScrollRef.current = true;
+    prevCountRef.current = 0;
+    nearBottomRef.current = true;
+    setHasNewMessages(false);
+  }, [selectedChatId]);
+
+  // Auto-scroll: muat pertama, refresh, chat baru, dan pesan masuk realtime.
+  useEffect(() => {
+    const element = scrollRef.current;
+    if (!element || !selectedChatId || loadedChatId !== selectedChatId) return;
     if (!messages.length) return;
-    bottomRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
-  }, [messages.length, selectedChatId]);
+
+    const total = messages.length;
+    const previous = prevCountRef.current;
+    prevCountRef.current = total;
+
+    if (pendingScrollRef.current) {
+      pendingScrollRef.current = false;
+      requestAnimationFrame(() => jumpToBottom('auto'));
+      return;
+    }
+    if (total > previous) {
+      if (nearBottomRef.current) requestAnimationFrame(() => jumpToBottom('smooth'));
+      else setHasNewMessages(true);
+    }
+  }, [messages, selectedChatId, loadedChatId]);
+
+  // Jaga posisi tetap di bawah saat tinggi konten berubah (gambar/thumbnail selesai dimuat).
+  useEffect(() => {
+    const element = scrollRef.current;
+    if (!element || typeof ResizeObserver === 'undefined') return undefined;
+    let raf = null;
+    const observer = new ResizeObserver(() => {
+      if (!nearBottomRef.current || pendingScrollRef.current) return;
+      if (raf) cancelAnimationFrame(raf);
+      raf = requestAnimationFrame(() => {
+        element.scrollTop = element.scrollHeight;
+      });
+    });
+    observer.observe(element);
+    return () => {
+      if (raf) cancelAnimationFrame(raf);
+      observer.disconnect();
+    };
+  }, [selectedChatId]);
+
+  const handleScroll = () => {
+    const element = scrollRef.current;
+    if (!element) return;
+    const distance = element.scrollHeight - element.scrollTop - element.clientHeight;
+    const near = distance <= NEAR_BOTTOM_PX;
+    nearBottomRef.current = near;
+    if (near && hasNewMessages) setHasNewMessages(false);
+  };
 
   const statusMeta = WHATSAPP_STATUS_META[whatsapp.status] || WHATSAPP_STATUS_META.disconnected;
 
   return (
     <>
-      <section className="flex min-h-[640px] overflow-hidden rounded-card border border-line bg-surface shadow-soft">
+      <section className="flex h-full min-h-0 overflow-hidden rounded-card border border-line bg-surface shadow-soft">
         <div
           className={cn(
-            'flex w-full flex-col border-line sm:w-[292px] sm:border-r',
+            'flex min-h-0 w-full flex-col border-line sm:w-[292px] sm:shrink-0 sm:border-r',
             selectedChatId ? 'hidden sm:flex' : 'flex',
           )}
         >
-          <div className="flex items-center justify-between gap-2 border-b border-line px-4 py-3.5">
+          <div className="flex shrink-0 items-center justify-between gap-2 border-b border-line px-4 py-3.5">
             <div>
               <p className="font-mono text-[10px] uppercase tracking-[0.18em] text-faint">Chat masuk</p>
               <h2 className="mt-0.5 text-sm font-semibold text-ink">Percakapan bot</h2>
@@ -79,7 +151,7 @@ export function ChatWorkspace() {
             </div>
           </div>
 
-          <div className="flex-1 overflow-y-auto">
+          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
             {chatsQuery.loading && !chatsQuery.data ? (
               <SkeletonList rows={5} className="px-4 py-4" />
             ) : chats.length === 0 ? (
@@ -129,10 +201,10 @@ export function ChatWorkspace() {
           </div>
         </div>
 
-        <div className={cn('min-w-0 flex-1 flex-col', selectedChatId ? 'flex' : 'hidden sm:flex')}>
+        <div className={cn('min-h-0 min-w-0 flex-1 flex-col', selectedChatId ? 'flex' : 'hidden sm:flex')}>
           {selectedChat ? (
             <>
-              <div className="flex items-center gap-3 border-b border-line px-4 py-3">
+              <div className="flex shrink-0 items-center gap-3 border-b border-line px-4 py-3">
                 <button
                   type="button"
                   onClick={() => setSelectedChatId(null)}
@@ -155,31 +227,47 @@ export function ChatWorkspace() {
                 </Badge>
               </div>
 
-              <div className="flex-1 space-y-3 overflow-y-auto bg-surface-muted/20 px-4 py-4">
-                {messagesQuery.error ? (
-                  <p className="rounded-field border border-danger/25 bg-danger-soft px-3 py-2 text-[11px] text-danger">
-                    {messagesQuery.error}
-                  </p>
+              <div className="relative min-h-0 flex-1">
+                <div
+                  ref={scrollRef}
+                  onScroll={handleScroll}
+                  className="h-full min-h-0 space-y-3 overflow-y-auto overscroll-contain bg-surface-muted/20 px-4 py-4 pb-6"
+                >
+                  {messagesQuery.error ? (
+                    <p className="rounded-field border border-danger/25 bg-danger-soft px-3 py-2 text-[11px] text-danger">
+                      {messagesQuery.error}
+                    </p>
+                  ) : null}
+                  {messagesQuery.loading && !messagesQuery.data ? (
+                    <SkeletonList rows={5} />
+                  ) : messages.length === 0 ? (
+                    <EmptyState
+                      compact
+                      icon={Inbox}
+                      title="Belum ada pesan"
+                      description="Balasan bot dan pesan masuk akan tampil di sini secara real-time."
+                      className="rounded-field border-0 bg-surface-muted/40"
+                    />
+                  ) : (
+                    messages.map((message) => (
+                      <MessageBubble key={message.id} message={message} onArchive={setArchiveMessage} />
+                    ))
+                  )}
+                </div>
+
+                {hasNewMessages ? (
+                  <button
+                    type="button"
+                    onClick={() => jumpToBottom('smooth')}
+                    className="animate-rise absolute bottom-3 left-1/2 inline-flex -translate-x-1/2 items-center gap-1.5 rounded-full border border-line bg-surface px-3 py-1.5 text-[11px] font-medium text-ink shadow-lift transition-colors hover:bg-surface-muted"
+                  >
+                    <ArrowDown size={12} />
+                    Pesan baru
+                  </button>
                 ) : null}
-                {messagesQuery.loading && !messagesQuery.data ? (
-                  <SkeletonList rows={5} />
-                ) : messages.length === 0 ? (
-                  <EmptyState
-                    compact
-                    icon={Inbox}
-                    title="Belum ada pesan"
-                    description="Balasan bot dan pesan masuk akan tampil di sini secara real-time."
-                    className="rounded-field border-0 bg-surface-muted/40"
-                  />
-                ) : (
-                  messages.map((message) => (
-                    <MessageBubble key={message.id} message={message} onArchive={setArchiveMessage} />
-                  ))
-                )}
-                <div ref={bottomRef} />
               </div>
 
-              <div className="flex items-center gap-2 border-t border-line px-4 py-2.5">
+              <div className="flex shrink-0 items-center gap-2 border-t border-line px-4 py-2.5">
                 <span className="flex h-8 flex-1 items-center rounded-full border border-dashed border-line bg-surface px-3 font-mono text-[9px] uppercase tracking-[0.1em] text-faint">
                   Bot membalas otomatis · dashboard hanya memantau
                 </span>

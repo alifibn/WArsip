@@ -99,6 +99,7 @@ export default async function fileRoutes(fastify) {
     const page = toInt(q.page, { min: 1, max: 100000, fallback: 1, label: 'Halaman' });
     const limit = toInt(q.limit, { min: 1, max: 100, fallback: 24, label: 'Limit' });
     const kind = optionalString(q.kind, { maxLength: 20 });
+    const companyId = q.companyId ? toInt(q.companyId, { min: 1, label: 'Perusahaan' }) : null;
     const categoryId = q.categoryId ? toInt(q.categoryId, { min: 1, label: 'Kategori' }) : null;
     const folderFilter =
       q.folderId === 'root' ? 'root' : q.folderId ? toInt(q.folderId, { min: 1, label: 'Folder' }) : null;
@@ -115,6 +116,10 @@ export default async function fileRoutes(fastify) {
     } else if (kind) {
       where.push('f.kind = ?');
       params.push(kind);
+    }
+    if (companyId) {
+      where.push('f.company_id = ?');
+      params.push(companyId);
     }
     if (categoryId) {
       where.push('f.category_id = ?');
@@ -149,8 +154,10 @@ export default async function fileRoutes(fastify) {
       params,
     );
     const rows = await query(
-      `SELECT f.*, c.name AS category_name FROM files f
+      `SELECT f.*, c.name AS category_name, co.name AS company_name, co.slug AS company_slug
+       FROM files f
        JOIN categories c ON c.id = f.category_id
+       JOIN companies co ON co.id = f.company_id
        ${whereSql} ORDER BY ${orderBy} LIMIT ? OFFSET ?`,
       [...params, limit, (page - 1) * limit],
     );
@@ -171,13 +178,21 @@ export default async function fileRoutes(fastify) {
   // GET /api/files/extensions — facet ekstensi untuk filter
   fastify.get('/extensions', async (request) => {
     const kind = optionalString(request.query?.kind, { maxLength: 20 });
-    let whereSql = '';
+    const companyId = request.query?.companyId
+      ? toInt(request.query.companyId, { min: 1, label: 'Perusahaan' })
+      : null;
+    const where = [];
     const params = [];
-    if (kind === 'media') whereSql = "WHERE kind IN ('image', 'video')";
+    if (kind === 'media') where.push("kind IN ('image', 'video')");
     else if (kind) {
-      whereSql = 'WHERE kind = ?';
+      where.push('kind = ?');
       params.push(kind);
     }
+    if (companyId) {
+      where.push('company_id = ?');
+      params.push(companyId);
+    }
+    const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
     const rows = await query(
       `SELECT extension, COUNT(*) AS count FROM files ${whereSql} GROUP BY extension ORDER BY extension ASC`,
       params,
@@ -226,6 +241,7 @@ export default async function fileRoutes(fastify) {
     if (!uploaded) throw badRequest('Tidak ada file yang diunggah');
 
     try {
+      const companyId = toInt(fields.companyId, { min: 1, required: true, label: 'Perusahaan' });
       const categoryId = toInt(fields.categoryId, { min: 1, required: true, label: 'Kategori' });
       const folderId =
         !fields.folderId || fields.folderId === 'null' ? null : toInt(fields.folderId, { min: 1, label: 'Folder' });
@@ -234,6 +250,7 @@ export default async function fileRoutes(fastify) {
         sourcePath: uploaded.tmpPath,
         originalName: uploaded.originalName,
         customName,
+        companyId,
         categoryId,
         folderId,
         source: 'dashboard',

@@ -12,8 +12,9 @@ export default function WhatsAppPage() {
     whatsapp.status === 'connected' ? 'success' : ['qr', 'connecting'].includes(whatsapp.status) ? 'warning' : 'neutral';
 
   return (
-    <div className="space-y-5">
+    <div className="flex h-[calc(100vh-9.5rem)] min-h-[540px] flex-col gap-4 overflow-hidden">
       <PageHeader
+        className="shrink-0"
         eyebrow="Workspace"
         title="WhatsApp"
         description="Tautkan akun dengan QR, pantau pesan masuk secara real-time, dan arsipkan ulang media dari riwayat chat."
@@ -25,9 +26,13 @@ export default function WhatsAppPage() {
         }
       />
 
-      <div className="grid gap-4 xl:grid-cols-[360px_1fr]">
-        <ConnectionPanel />
-        <ChatWorkspace />
+      <div className="grid min-h-0 flex-1 gap-4 overflow-hidden xl:grid-cols-[340px_minmax(0,1fr)]">
+        <div className="min-h-0 overflow-hidden">
+          <ConnectionPanel />
+        </div>
+        <div className="min-h-0 overflow-hidden">
+          <ChatWorkspace />
+        </div>
       </div>
     </div>
   );

@@ -7,6 +7,6 @@ if (!password) {
 }
 
 const hash = await bcrypt.hash(password, 12);
-console.log('\nSalin ke backend/.env sebagai ADMIN_PASSWORD_HASH:\n');
+console.log('\nSalin ke backend/.env sebagai ADMIN_PASSWORD_HASH (nilai bootstrap tabel `users`):\n');
 console.log(hash);
 console.log('');

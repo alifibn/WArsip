@@ -6,25 +6,61 @@ import { emitEvent } from '../../realtime/socket.js';
 import { inboxPath, randomUuid, safeUnlink, sanitizeFileName, storageRelative } from '../../utils/paths.js';
 import { ingestFile } from '../fileService.js';
 import { createCategory, createFolderByPath } from '../folderService.js';
+import { createCompany } from '../companyService.js';
 import { getBotConfig } from '../settingsService.js';
 import { getArchiveTree } from '../treeService.js';
 import {
   buildArchiveSuccessMessage,
   buildAskNameMessage,
+  buildCategoryPrompt,
+  buildCompaniesMessage,
+  buildCompanyPrompt,
   buildFolderTreeMessage,
   buildHelpMessage,
+  buildInvalidCompanyMessage,
   buildInvalidSelectionMessage,
-  buildMediaPrompt,
   formatBytes,
+  resolveCompanySelection,
   resolveFolderSelection,
 } from './botText.js';
 import { insertMessage, upsertChat } from './waStore.js';
 
 const silentLogger = pino({ level: 'silent' });
 
-/** Sesi interaktif per chat: menunggu pilihan folder → menunggu nama file. */
+/** Sesi interaktif per chat: perusahaan → folder → nama file. */
 const sessions = new Map();
 let activeSocket = null;
+
+const EMPTY_TREE = { companies: [], totals: { companies: 0, categories: 0, folders: 0, files: 0, sizeBytes: 0 } };
+
+async function loadArchiveTree(companyId = null) {
+  try {
+    return await getArchiveTree({ includeFiles: false, companyId });
+  } catch {
+    return EMPTY_TREE;
+  }
+}
+
+function scopedCompanyTree(tree, companyId) {
+  const company = (tree.companies || []).find((item) => item.id === Number(companyId)) || null;
+  return {
+    categories: company?.children || [],
+    totals: tree.totals || EMPTY_TREE.totals,
+    company,
+  };
+}
+
+async function findCompanyStrict(nameOrSlug) {
+  const tree = await loadArchiveTree();
+  const needle = String(nameOrSlug || '').trim().toLowerCase();
+  const company =
+    (tree.companies || []).find((item) => item.name.toLowerCase() === needle) ||
+    (tree.companies || []).find((item) => String(item.slug || '').toLowerCase() === needle) ||
+    (tree.companies || []).find((item) => String(item.shortName || '').toLowerCase() === needle) ||
+    null;
+  if (!company) throw new Error(`Perusahaan "${nameOrSlug}" tidak ditemukan`);
+  return company;
+}
 
 export function setActiveSocket(socket) {
   activeSocket = socket;
@@ -240,7 +276,7 @@ async function handleIncomingMedia(socket, msg, context, content) {
   });
 
   sessions.set(remoteJid, {
-    step: 'awaiting_folder',
+    step: 'awaiting_company',
     chatId: chat.id,
     jid: remoteJid,
     inboxAbs,
@@ -250,20 +286,18 @@ async function handleIncomingMedia(socket, msg, context, content) {
     messageId: inMessage.id,
     senderName,
     senderNumber,
+    companyId: null,
+    companyName: null,
+    companySlug: null,
     categoryId: null,
     folderId: null,
     folderPath: null,
     timer: null,
   });
-  armSessionTimer(remoteJid, 'awaiting_folder', botConfig.sessionTimeoutSeconds);
+  armSessionTimer(remoteJid, 'awaiting_company', botConfig.sessionTimeoutSeconds);
 
-  let tree;
-  try {
-    tree = await getArchiveTree({ includeFiles: false });
-  } catch {
-    tree = { categories: [], totals: { categories: 0, folders: 0, files: 0, sizeBytes: 0 } };
-  }
-  await sendBotReply(chat, buildMediaPrompt({ originalName: mediaName, sizeBytes: buffer.length, tree }));
+  const tree = await loadArchiveTree();
+  await sendBotReply(chat, buildCompanyPrompt({ originalName: mediaName, sizeBytes: buffer.length, tree }));
 }
 
 async function finalizeSession(key, customName, { auto = false } = {}) {
@@ -275,6 +309,7 @@ async function finalizeSession(key, customName, { auto = false } = {}) {
       sourcePath: session.inboxAbs,
       originalName: session.originalName,
       customName: customName || null,
+      companyId: session.companyId,
       categoryId: session.categoryId,
       folderId: session.folderId,
       source: 'whatsapp',
@@ -328,16 +363,32 @@ async function handleIncomingText(socket, msg, context, text) {
       return;
     }
 
-    if (session.step === 'awaiting_folder') {
-      let tree;
-      try {
-        tree = await getArchiveTree({ includeFiles: false });
-      } catch {
-        tree = { categories: [], totals: { categories: 0, folders: 0, files: 0, sizeBytes: 0 } };
-      }
-      const selection = resolveFolderSelection(tree, normalized);
+    if (session.step === 'awaiting_company') {
+      const tree = await loadArchiveTree();
+      const selection = resolveCompanySelection(tree, normalized);
       if (selection.error) {
-        await sendBotReply(chat, buildInvalidSelectionMessage(selection.error, tree));
+        await sendBotReply(chat, buildInvalidCompanyMessage(selection.error, tree));
+        return;
+      }
+      session.companyId = selection.companyId;
+      session.companyName = selection.companyName;
+      session.companySlug = selection.companySlug;
+      session.step = 'awaiting_folder';
+      armSessionTimer(remoteJid, 'awaiting_folder', botConfig.sessionTimeoutSeconds);
+      const scoped = scopedCompanyTree(tree, selection.companyId);
+      await sendBotReply(chat, buildCategoryPrompt({ companyName: selection.companyName, tree: scoped }));
+      return;
+    }
+
+    if (session.step === 'awaiting_folder') {
+      const tree = await loadArchiveTree(session.companyId);
+      const scoped = scopedCompanyTree(tree, session.companyId);
+      const selection = resolveFolderSelection(scoped, normalized, { prefix: session.companyName || '' });
+      if (selection.error) {
+        await sendBotReply(
+          chat,
+          buildInvalidSelectionMessage(selection.error, scoped, { companyName: session.companyName || '' }),
+        );
         return;
       }
       session.categoryId = selection.categoryId;
@@ -387,18 +438,56 @@ async function handleCommand(chat, rawText, context) {
     return;
   }
   if (command === 'folders') {
-    const tree = await getArchiveTree({ includeFiles: false });
+    const tree = await loadArchiveTree();
     await sendBotReply(chat, buildFolderTreeMessage(tree));
     return;
   }
-  if (command === 'newcategory') {
+  if (command === 'companies') {
+    const tree = await loadArchiveTree();
+    await sendBotReply(chat, buildCompaniesMessage(tree));
+    return;
+  }
+  if (command === 'newcompany') {
     if (!args) {
-      await sendBotReply(chat, 'Format: /newcategory <NamaKategori>\nContoh: /newcategory Keuangan');
+      await sendBotReply(
+        chat,
+        'Format: /newcompany <Nama Perusahaan>\nContoh: /newcompany PT. Ayalna Inovasi Development',
+      );
       return;
     }
     try {
-      const category = await createCategory({ name: args, actor });
-      await sendBotReply(chat, `Kategori "${category.name}" berhasil dibuat.\nPath: /${category.name}`);
+      const company = await createCompany({ name: args, actor });
+      await sendBotReply(
+        chat,
+        `Perusahaan "${company.name}" berhasil dibuat.\nPath: ${company.path}\nFolder server: storage/${company.slug}`,
+      );
+    } catch (error) {
+      await sendBotReply(chat, `Gagal membuat perusahaan: ${error.message}`);
+    }
+    return;
+  }
+  if (command === 'newcategory') {
+    const parts = args.split('/').map((part) => part.trim()).filter(Boolean);
+    if (!parts.length) {
+      await sendBotReply(
+        chat,
+        'Format: /newcategory <Perusahaan>/<NamaKategori>\nContoh: /newcategory PT. Ayalna Inovasi Group/Keuangan',
+      );
+      return;
+    }
+    try {
+      let company = null;
+      let categoryName = parts[0];
+      if (parts.length >= 2) {
+        company = await findCompanyStrict(parts[0]);
+        categoryName = parts.slice(1).join('/');
+      } else {
+        const tree = await loadArchiveTree();
+        if (!tree.companies.length) throw new Error('Belum ada perusahaan. Buat dulu dengan /newcompany');
+        company = tree.companies[0];
+      }
+      const category = await createCategory({ companyId: company.id, name: categoryName, actor });
+      await sendBotReply(chat, `Kategori "${category.name}" berhasil dibuat.\nPath: ${category.path}`);
     } catch (error) {
       await sendBotReply(chat, `Gagal membuat kategori: ${error.message}`);
     }
@@ -406,16 +495,16 @@ async function handleCommand(chat, rawText, context) {
   }
   if (command === 'newfolder') {
     const parts = args.split('/').map((part) => part.trim()).filter(Boolean);
-    if (parts.length < 2) {
+    if (parts.length < 3) {
       await sendBotReply(
         chat,
-        'Format: /newfolder <Kategori>/<Subfolder>\nContoh: /newfolder Keuangan/2026/Pajak',
+        'Format: /newfolder <Perusahaan>/<Kategori>/<Subfolder>\nContoh: /newfolder PT. Ayalna Inovasi Group/Keuangan/2026/Pajak',
       );
       return;
     }
-    const [categoryName, ...segments] = parts;
+    const [companyName, categoryName, ...segments] = parts;
     try {
-      const folder = await createFolderByPath({ categoryName, segments, actor });
+      const folder = await createFolderByPath({ companyName, categoryName, segments, actor });
       await sendBotReply(chat, `Folder berhasil dibuat.\nPath: ${folder.path}`);
     } catch (error) {
       await sendBotReply(chat, `Gagal membuat folder: ${error.message}`);
@@ -444,7 +533,7 @@ async function handleSessionTimeout(key, step) {
   await updateMessageMedia(cancelled.messageId, null);
   await sendBotReply(
     { id: cancelled.chatId, jid: cancelled.jid },
-    `Sesi untuk file ${cancelled.originalName} berakhir karena tidak ada pilihan folder dalam batas waktu.\nSilakan kirim ulang file jika ingin mengarsipkan.`,
+    `Sesi untuk file ${cancelled.originalName} berakhir karena tidak ada pilihan perusahaan/folder dalam batas waktu.\nSilakan kirim ulang file jika ingin mengarsipkan.`,
   );
 }
 

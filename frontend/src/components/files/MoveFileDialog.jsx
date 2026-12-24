@@ -9,6 +9,7 @@ import { DirectoryPicker } from './DirectoryPicker';
 export function MoveFileDialog({ file, open, onClose, onSaved }) {
   const toast = useToast();
   const directory = useDirectory();
+  const [companyId, setCompanyId] = useState('');
   const [categoryId, setCategoryId] = useState('');
   const [folderId, setFolderId] = useState('');
   const [error, setError] = useState('');
@@ -16,6 +17,7 @@ export function MoveFileDialog({ file, open, onClose, onSaved }) {
 
   useEffect(() => {
     if (!open || !file) return;
+    setCompanyId(String(file.companyId || ''));
     setCategoryId(String(file.categoryId));
     setFolderId(file.folderId ? String(file.folderId) : '');
     setError('');
@@ -69,11 +71,22 @@ export function MoveFileDialog({ file, open, onClose, onSaved }) {
         </div>
         {directory.error ? <p className="text-xs text-danger">{directory.error}</p> : null}
         <DirectoryPicker
+          companies={directory.companies}
           categories={directory.categories}
           folders={directory.folders}
+          showCompany
+          companyId={companyId}
           categoryId={categoryId}
           folderId={folderId}
-          onCategoryChange={setCategoryId}
+          onCompanyChange={(value) => {
+            setCompanyId(value);
+            setCategoryId('');
+            setFolderId('');
+          }}
+          onCategoryChange={(value) => {
+            setCategoryId(value);
+            setFolderId('');
+          }}
           onFolderChange={setFolderId}
           disabled={saving || directory.loading}
         />

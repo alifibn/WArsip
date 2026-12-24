@@ -7,8 +7,12 @@
    Light: off-white hangat · Dark: obsidian charcoal
 ------------------------------------------------------------------ */
 @theme {
-  --font-sans: 'Plus Jakarta Sans Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
-  --font-mono: 'JetBrains Mono Variable', ui-monospace, SFMono-Regular, Menlo, monospace;
+  /* Font utama aplikasi: Lexend (Google Fonts, dimuat di index.html).
+     --font-mono sengaja diarahkan ke Lexend agar seluruh label, angka, dan path
+     tetap memakai satu keluarga font; monospace asli hanya untuk garis pohon. */
+  --font-sans: 'Lexend', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-mono: 'Lexend', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-tree: 'JetBrains Mono Variable', ui-monospace, SFMono-Regular, Menlo, monospace;
 
   --color-bg: #faf9f7;
   --color-surface: #ffffff;
@@ -101,8 +105,21 @@
     background-color: var(--color-bg);
     color: var(--color-ink);
     font-family: var(--font-sans);
-    font-feature-settings: 'cv11', 'ss01';
-    letter-spacing: -0.006em;
+    font-weight: 400;
+    font-optical-sizing: auto;
+    letter-spacing: -0.011em;
+    line-height: 1.55;
+    font-variant-numeric: tabular-nums;
+  }
+
+  h1, h2, h3, h4, h5, h6 {
+    font-family: var(--font-sans);
+    font-weight: 600;
+    letter-spacing: -0.02em;
+  }
+
+  button, input, select, textarea, option {
+    font-family: var(--font-sans);
   }
 
   ::selection {

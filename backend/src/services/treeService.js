@@ -2,7 +2,7 @@ import { query } from '../db/pool.js';
 import { serializeDate } from '../utils/validate.js';
 import { loadDirectoryIndex } from './folderService.js';
 
-function serializeTreeFile(row, folderPath = null) {
+function serializeTreeFile(row) {
   const hasThumbnail = Boolean(row.thumbnail_file);
   return {
     key: `file:${row.id}`,
@@ -14,22 +14,23 @@ function serializeTreeFile(row, folderPath = null) {
     sizeBytes: Number(row.size_bytes || 0),
     hasThumbnail,
     thumbnailUrl: hasThumbnail ? `/api/files/${row.id}/thumbnail` : null,
+    companyId: row.company_id,
     categoryId: row.category_id,
     folderId: row.folder_id ?? null,
-    path: folderPath ? `${folderPath}/${row.display_name}` : `/${row.display_name}`,
-    folderPath,
+    path: `/${row.display_name}`,
+    folderPath: null,
     createdAt: serializeDate(row.created_at),
   };
 }
 
 /**
- * Bangun pohon arsip lengkap: Kategori → Folder → Subfolder → File.
+ * Bangun pohon arsip lengkap: Perusahaan → Kategori → Folder → Subfolder → File.
  * Setiap node punya fileCount & totalSize (termasuk turunan) untuk ditampilkan di tree view.
  */
-export async function getArchiveTree({ includeFiles = true } = {}) {
+export async function getArchiveTree({ includeFiles = true, companyId = null } = {}) {
   const index = await loadDirectoryIndex();
   const fileRows = await query(
-    `SELECT id, category_id, folder_id, display_name, extension, kind, size_bytes, thumbnail_file, created_at
+    `SELECT id, company_id, category_id, folder_id, display_name, extension, kind, size_bytes, thumbnail_file, created_at
      FROM files ORDER BY display_name ASC`,
   );
 
@@ -51,6 +52,7 @@ export async function getArchiveTree({ includeFiles = true } = {}) {
     const children = index.childFolders(folder.id).map(buildFolderNode);
     const files = (filesByFolder.get(folder.id) || []).map((file) => ({
       ...file,
+      companyId: entry.companyId,
       folderPath: entry.path,
       path: `${entry.path}/${file.name}`,
     }));
@@ -61,7 +63,10 @@ export async function getArchiveTree({ includeFiles = true } = {}) {
       key: `folder:${folder.id}`,
       type: 'folder',
       id: folder.id,
+      companyId: entry.companyId,
+      companyName: entry.companyName,
       categoryId: folder.categoryId,
+      categoryName: entry.categoryName,
       parentId: folder.parentId ?? null,
       name: folder.name,
       path: entry.path,
@@ -76,12 +81,13 @@ export async function getArchiveTree({ includeFiles = true } = {}) {
     return node;
   };
 
-  const categories = index.categories.map((category) => {
+  const buildCategoryNode = (category, company) => {
     const children = index.rootChildren(category.id).map(buildFolderNode);
+    const rootPath = `/${company.name}/${category.name}`;
     const files = (filesByCategoryRoot.get(category.id) || []).map((file) => ({
       ...file,
-      folderPath: `/${category.name}`,
-      path: `/${category.name}/${file.name}`,
+      folderPath: rootPath,
+      path: `${rootPath}/${file.name}`,
     }));
     const directSize = files.reduce((sum, item) => sum + item.sizeBytes, 0);
     const fileCount = files.length + children.reduce((sum, child) => sum + child.fileCount, 0);
@@ -90,9 +96,14 @@ export async function getArchiveTree({ includeFiles = true } = {}) {
       key: `category:${category.id}`,
       type: 'category',
       id: category.id,
+      companyId: company.id,
+      companyName: company.name,
+      companySlug: company.slug,
       name: category.name,
+      slug: category.slug,
       description: category.description ?? null,
-      path: `/${category.name}`,
+      path: rootPath,
+      childFolderCount: children.length,
       directFileCount: files.length,
       fileCount,
       totalSize,
@@ -101,15 +112,51 @@ export async function getArchiveTree({ includeFiles = true } = {}) {
     };
     if (includeFiles) node.files = files;
     return node;
+  };
+
+  const companyNodes = index.companies
+    .filter((company) => !companyId || Number(companyId) === company.id)
+    .map((company) => {
+      const categories = index
+        .categoriesByCompany(company.id)
+        .map((category) => buildCategoryNode(category, company));
+      const fileCount = categories.reduce((sum, category) => sum + category.fileCount, 0);
+      const totalSize = categories.reduce((sum, category) => sum + category.totalSize, 0);
+      return {
+        key: `company:${company.id}`,
+        type: 'company',
+        id: company.id,
+        name: company.name,
+        slug: company.slug,
+        shortName: company.shortName ?? null,
+        description: company.description ?? null,
+        isActive: Boolean(company.isActive),
+        path: `/${company.name}`,
+        categoryCount: categories.length,
+        fileCount,
+        totalSize,
+        createdAt: serializeDate(company.createdAt),
+        children: categories,
+      };
+    });
+
+  const scopeCategories = index.categories.filter(
+    (category) => !companyId || Number(companyId) === category.companyId,
+  );
+  const scopeFolders = index.folders.filter((folder) => {
+    if (!companyId) return true;
+    const category = index.categoryById.get(folder.categoryId);
+    return Number(companyId) === category?.companyId;
   });
 
   return {
-    categories,
+    companies: companyNodes,
     totals: {
-      categories: categories.length,
-      folders: index.folders.length,
-      files: categories.reduce((sum, category) => sum + category.fileCount, 0),
-      sizeBytes: categories.reduce((sum, category) => sum + category.totalSize, 0),
+      companies: companyNodes.length,
+      categories: scopeCategories.length,
+      folders: scopeFolders.length,
+      files: companyNodes.reduce((sum, company) => sum + company.fileCount, 0),
+      sizeBytes: companyNodes.reduce((sum, company) => sum + company.totalSize, 0),
     },
   };
 }

@@ -2,6 +2,7 @@
 --  WArsip — Skema Database MySQL
 --  Charset : utf8mb4 / utf8mb4_unicode_ci
 --  Engine  : InnoDB
+--  Hierarki : Perusahaan → Kategori → Subfolder → File
 --  Pemakaian:
 --    mysql -u root -p < database/schema.sql
 -- ============================================================
@@ -19,20 +20,47 @@ DROP TABLE IF EXISTS activities;
 DROP TABLE IF EXISTS files;
 DROP TABLE IF EXISTS folders;
 DROP TABLE IF EXISTS categories;
+DROP TABLE IF EXISTS companies;
 DROP TABLE IF EXISTS settings;
+DROP TABLE IF EXISTS users;
 SET FOREIGN_KEY_CHECKS = 1;
 
 -- ------------------------------------------------------------
--- Kategori utama (level teratas arsip)
+-- Perusahaan (level tertinggi arsip)
+-- slug dipakai sebagai nama folder fisik di storage/
+-- ------------------------------------------------------------
+CREATE TABLE companies (
+  id          INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  name        VARCHAR(160) NOT NULL,
+  slug        VARCHAR(100) NOT NULL,
+  short_name  VARCHAR(40) NULL,
+  description VARCHAR(500) NULL,
+  is_active   TINYINT(1) NOT NULL DEFAULT 1,
+  created_at  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_companies_name (name),
+  UNIQUE KEY uq_companies_slug (slug)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ------------------------------------------------------------
+-- Kategori utama di bawah sebuah perusahaan
+-- slug dipakai sebagai nama folder fisik di storage/
 -- ------------------------------------------------------------
 CREATE TABLE categories (
   id          INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  company_id  INT UNSIGNED NOT NULL,
   name        VARCHAR(120) NOT NULL,
+  slug        VARCHAR(120) NOT NULL,
   description VARCHAR(255) NULL,
   created_at  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (id),
-  UNIQUE KEY uq_categories_name (name)
+  UNIQUE KEY uq_categories_company_name (company_id, name),
+  UNIQUE KEY uq_categories_company_slug (company_id, slug),
+  KEY idx_categories_company (company_id),
+  CONSTRAINT fk_categories_company FOREIGN KEY (company_id)
+    REFERENCES companies (id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ------------------------------------------------------------
@@ -56,13 +84,15 @@ CREATE TABLE folders (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ------------------------------------------------------------
--- File arsip (metadata lengkap + relasi ke folder/kategori)
+-- File arsip (metadata lengkap + relasi ke perusahaan/kategori/folder)
 -- relative_path : path relatif dari STORAGE_ROOT, pemisah '/'
+--                 (company_slug/category_slug/subfolder.../filename)
 -- thumbnail_file: nama file di dalam storage/.thumbnails/
 -- ------------------------------------------------------------
 CREATE TABLE files (
   id             INT UNSIGNED NOT NULL AUTO_INCREMENT,
   uuid           CHAR(36) NOT NULL,
+  company_id     INT UNSIGNED NOT NULL,
   category_id    INT UNSIGNED NOT NULL,
   folder_id      INT UNSIGNED NULL,
   display_name   VARCHAR(255) NOT NULL,
@@ -87,11 +117,14 @@ CREATE TABLE files (
   updated_at     DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (id),
   UNIQUE KEY uq_files_uuid (uuid),
+  KEY idx_files_company (company_id),
   KEY idx_files_category (category_id),
   KEY idx_files_folder (folder_id),
   KEY idx_files_kind (kind),
   KEY idx_files_created (created_at),
   KEY idx_files_extension (extension),
+  CONSTRAINT fk_files_company FOREIGN KEY (company_id)
+    REFERENCES companies (id) ON DELETE CASCADE,
   CONSTRAINT fk_files_category FOREIGN KEY (category_id)
     REFERENCES categories (id) ON DELETE CASCADE,
   CONSTRAINT fk_files_folder FOREIGN KEY (folder_id)
@@ -165,5 +198,19 @@ CREATE TABLE settings (
   setting_value TEXT NOT NULL,
   updated_at    DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (setting_key)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ------------------------------------------------------------
+-- Akun admin (bootstrap dari .env, perubahan password disimpan di sini)
+-- ------------------------------------------------------------
+CREATE TABLE users (
+  id            INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  username      VARCHAR(80) NOT NULL,
+  password_hash VARCHAR(255) NOT NULL,
+  role          VARCHAR(30) NOT NULL DEFAULT 'admin',
+  created_at    DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at    DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_users_username (username)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 

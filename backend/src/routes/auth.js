@@ -1,8 +1,9 @@
 import { AUTH_COOKIE, env } from '../config/env.js';
 import { verifyAdminCredentials } from '../plugins/auth.js';
 import { badRequest, unauthorized } from '../utils/errors.js';
+import { changeAdminPassword } from '../services/adminAuthService.js';
 
-/** Login single admin (dibaca dari .env) — tanpa registrasi publik. */
+/** Login single admin (kredensial di MySQL, bootstrap dari .env) — tanpa registrasi publik. */
 export default async function authRoutes(fastify) {
   fastify.post(
     '/login',
@@ -13,7 +14,8 @@ export default async function authRoutes(fastify) {
       if (typeof username !== 'string' || typeof password !== 'string' || !username.trim() || !password) {
         throw badRequest('Username dan password wajib diisi');
       }
-      if (!verifyAdminCredentials(username, password)) {
+      const valid = await verifyAdminCredentials(username, password);
+      if (!valid) {
         await new Promise((resolve) => setTimeout(resolve, 350));
         throw unauthorized('Username atau password salah');
       }
@@ -41,6 +43,20 @@ export default async function authRoutes(fastify) {
       return { admin: null };
     }
   });
+
+  // Ubah password admin (butuh sesi login). Hash baru disimpan di MySQL.
+  fastify.patch(
+    '/password',
+    { preHandler: [fastify.authenticate], config: { rateLimit: { max: 10, timeWindow: '1 minute' } } },
+    async (request) => {
+      const body = request.body || {};
+      return changeAdminPassword({
+        currentPassword: body.currentPassword,
+        newPassword: body.newPassword,
+        actor: request.user?.username || 'admin',
+      });
+    },
+  );
 
   fastify.post('/logout', async (request, reply) => {
     reply.clearCookie(AUTH_COOKIE, { path: '/' });

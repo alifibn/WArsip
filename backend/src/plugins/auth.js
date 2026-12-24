@@ -1,27 +1,7 @@
-import bcrypt from 'bcryptjs';
 import { AUTH_COOKIE, env } from '../config/env.js';
+import { verifyAdminCredentials } from '../services/adminAuthService.js';
 
-let adminPasswordHash = env.adminPasswordHash || null;
-if (!adminPasswordHash) {
-  if (!env.adminPassword) {
-    console.warn('[auth] ADMIN_PASSWORD / ADMIN_PASSWORD_HASH belum diatur — login admin tidak akan berhasil.');
-  } else {
-    adminPasswordHash = bcrypt.hashSync(env.adminPassword, 10);
-  }
-}
-
-export function verifyAdminCredentials(username, password) {
-  const usernameOk = String(username || '').trim() === env.adminUsername;
-  let passwordOk = false;
-  if (adminPasswordHash) {
-    try {
-      passwordOk = bcrypt.compareSync(String(password || ''), adminPasswordHash);
-    } catch {
-      passwordOk = false;
-    }
-  }
-  return usernameOk && passwordOk;
-}
+export { verifyAdminCredentials };
 
 export async function registerAuth(fastify, jwtPlugin) {
   await fastify.register(jwtPlugin, {

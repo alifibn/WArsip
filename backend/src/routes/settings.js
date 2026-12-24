@@ -1,4 +1,5 @@
 import { logActivity } from '../services/activityService.js';
+import { changeAdminPassword } from '../services/adminAuthService.js';
 import { getSettingsMap, updateSettings } from '../services/settingsService.js';
 
 function toBotPayload(map) {
@@ -31,8 +32,19 @@ export default async function settingsRoutes(fastify) {
       type: 'settings_updated',
       title: 'Pengaturan bot & sistem diperbarui',
       description: `Bot: ${map.bot_name} · Timeout: ${map.session_timeout_seconds}s · Maks: ${map.max_file_size_mb} MB`,
-      actor: 'admin',
+      actor: request.user?.username || 'admin',
     });
     return { bot: toBotPayload(map) };
+  });
+
+  // Ubah password admin — verifikasi bcrypt terhadap hash di MySQL, lalu simpan hash baru.
+  fastify.put('/password', { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } }, async (request) => {
+    const body = request.body || {};
+    const result = await changeAdminPassword({
+      currentPassword: body.currentPassword,
+      newPassword: body.newPassword,
+      actor: request.user?.username || 'admin',
+    });
+    return result;
   });
 }

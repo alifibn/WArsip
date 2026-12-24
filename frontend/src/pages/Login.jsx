@@ -100,11 +100,12 @@ export default function LoginPage() {
 
           <div className="mt-9 rounded-xl border border-white/10 bg-black/25 p-4 backdrop-blur-sm">
             <p className="font-mono text-[9px] uppercase tracking-[0.24em] text-white/35">Struktur arsip</p>
-            <pre className="mt-2 overflow-x-auto font-mono text-[11.5px] leading-relaxed text-white/80">{`/Keuangan
-├── 2026
-│   ├── Laporan Bulanan
-│   └── Pajak
-└── 2025`}</pre>
+            <pre className="mt-2 overflow-x-auto font-tree text-[11.5px] leading-relaxed text-white/80">{`/PT. Ayalna Inovasi Group
+├── Keuangan
+│   ├── 2026
+│   │   └── Laporan Bulanan
+│   └── 2025
+└── HR & Legal`}</pre>
           </div>
         </div>
 
@@ -137,11 +138,8 @@ export default function LoginPage() {
           <p className="font-mono text-[10px] uppercase tracking-[0.24em] text-faint">Administrator</p>
           <h2 className="mt-2 text-[27px] font-semibold tracking-[-0.02em] text-ink">Masuk ke WArsip</h2>
           <p className="mt-2 text-sm leading-relaxed text-muted">
-            Gunakan akun admin tunggal dari{' '}
-            <code className="rounded bg-surface-muted px-1.5 py-0.5 font-mono text-[11px] text-ink-soft">
-              backend/.env
-            </code>
-            . Tidak ada registrasi publik.
+            Gunakan akun administrator yang tersimpan aman di database. Tidak ada registrasi publik; password dapat
+            diubah dari halaman Pengaturan.
           </p>
 
           <form onSubmit={submit} className="mt-7 space-y-4">

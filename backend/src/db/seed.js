@@ -10,7 +10,10 @@ import path from 'node:path';
 import { env } from '../config/env.js';
 import { pool, execute, query } from './pool.js';
 import { buildArtPng, buildDocx, buildPdf, buildPptx, buildXlsx, buildZip } from './seedContent.js';
+import { DEV_CATEGORIES, DEV_FILES } from './seedDevData.js';
 import { createCategory, createFolder } from '../services/folderService.js';
+import { createCompany } from '../services/companyService.js';
+import { ensureAdminBootstrap } from '../services/adminAuthService.js';
 import { logActivity } from '../services/activityService.js';
 import { checkPythonHealth, processWithPython } from '../services/pythonService.js';
 import { buildFolderTreeMessage, formatBytes } from '../services/whatsapp/botText.js';
@@ -175,12 +178,37 @@ const FILE_DEFS = [
   F('Dokumen Pribadi', ['Pendidikan'], 'Sertifikat AWS Cloud Practitioner.pdf', 'pdf', 62, { pages: 1 }),
 ];
 
+const COMPANY_DEFS = [
+  {
+    name: 'PT. Ayalna Inovasi Group',
+    shortName: 'AIG',
+    description: 'Holding company grup Ayalna — arsip korporat, keuangan, legal, dan proyek strategis.',
+    days: 520,
+    categories: CATEGORY_DEFS,
+    files: FILE_DEFS,
+  },
+  {
+    name: 'PT. Ayalna Inovasi Development',
+    shortName: 'AID',
+    description: 'Unit pengembangan produk digital Ayalna — arsip proyek, kontrak klien, dan SDM.',
+    days: 430,
+    categories: DEV_CATEGORIES,
+    files: DEV_FILES,
+  },
+];
+
 const categoryByName = new Map();
 const folderByKey = new Map();
+const companyByName = new Map();
+
+function filePathKey(companyName, categoryName, folderNames) {
+  return `${companyName}|${categoryName}|${folderNames.join('/')}`;
+}
 
 function buildFileBuffer(def, ctx) {
   const title = def.n.replace(/\.[^.]+$/, '');
-  const folderLabel = `/${ctx.categoryName}${ctx.folderNames.length ? `/${ctx.folderNames.join('/')}` : ''}`;
+  const companyLabel = ctx.companyName ? `/${ctx.companyName}` : '';
+  const folderLabel = `${companyLabel}/${ctx.categoryName}${ctx.folderNames.length ? `/${ctx.folderNames.join('/')}` : ''}`;
 
   switch (def.t) {
     case 'pdf': {
@@ -301,47 +329,63 @@ function buildFileBuffer(def, ctx) {
 }
 
 async function seedStructure() {
-  for (const def of CATEGORY_DEFS) {
-    const category = await createCategory({
-      name: def.name,
-      description: def.description,
-      createdAt: dateAtDaysAgo(def.days),
+  for (const companyDef of COMPANY_DEFS) {
+    const company = await createCompany({
+      name: companyDef.name,
+      shortName: companyDef.shortName,
+      description: companyDef.description,
+      createdAt: dateAtDaysAgo(companyDef.days),
+      emit: false,
     });
-    categoryByName.set(def.name, category);
+    companyByName.set(companyDef.name, company);
 
-    for (const folderDef of def.folders) {
-      let parentId = null;
-      const accumulated = [];
-      for (const segment of folderDef.path) {
-        accumulated.push(segment);
-        const key = `${def.name}/${accumulated.join('/')}`;
-        const existing = folderByKey.get(key);
-        if (existing) {
-          parentId = existing.id;
-          continue;
+    for (const def of companyDef.categories) {
+      const category = await createCategory({
+        companyId: company.id,
+        name: def.name,
+        description: def.description,
+        createdAt: dateAtDaysAgo(def.days),
+        emit: false,
+      });
+      categoryByName.set(`${companyDef.name}|${def.name}`, category);
+
+      for (const folderDef of def.folders) {
+        let parentId = null;
+        const accumulated = [];
+        for (const segment of folderDef.path) {
+          accumulated.push(segment);
+          const key = `${companyDef.name}|${def.name}|${accumulated.join('/')}`;
+          const existing = folderByKey.get(key);
+          if (existing) {
+            parentId = existing.id;
+            continue;
+          }
+          const folder = await createFolder({
+            categoryId: category.id,
+            parentId,
+            name: segment,
+            createdAt: dateAtDaysAgo(folderDef.days),
+            emit: false,
+          });
+          folderByKey.set(key, { id: folder.id, name: folder.name, path: folder.path });
+          parentId = folder.id;
         }
-        const folder = await createFolder({
-          categoryId: category.id,
-          parentId,
-          name: segment,
-          createdAt: dateAtDaysAgo(folderDef.days),
-        });
-        folderByKey.set(key, { id: folder.id, name: folder.name, path: folder.path });
-        parentId = folder.id;
       }
     }
   }
 }
 
-async function seedFile(def) {
-  const category = categoryByName.get(def.c);
-  if (!category) throw new Error(`Kategori seed tidak ditemukan: ${def.c}`);
-  const folderKey = `${def.c}/${def.f.join('/')}`;
+async function seedFile(def, companyDef) {
+  const company = companyByName.get(companyDef.name);
+  if (!company) throw new Error(`Perusahaan seed tidak ditemukan: ${companyDef.name}`);
+  const category = categoryByName.get(`${companyDef.name}|${def.c}`);
+  if (!category) throw new Error(`Kategori seed tidak ditemukan: ${companyDef.name}/${def.c}`);
+  const folderKey = `${companyDef.name}|${def.c}|${def.f.join('/')}`;
   const folderInfo = def.f.length ? folderByKey.get(folderKey) : null;
   if (def.f.length && !folderInfo) throw new Error(`Folder seed tidak ditemukan: ${folderKey}`);
 
   const folderId = folderInfo ? folderInfo.id : null;
-  const pathSegments = [category.name, ...def.f];
+  const pathSegments = [company.slug, category.slug, ...def.f];
   const dirAbs = storagePath(...pathSegments);
   await fsp.mkdir(dirAbs, { recursive: true });
 
@@ -351,6 +395,7 @@ async function seedFile(def) {
   const absPath = path.join(dirAbs, storedName);
   const createdAt = dateAtDaysAgo(def.d, def.n.length);
   const buffer = await buildFileBuffer(def, {
+    companyName: company.name,
     categoryName: category.name,
     folderNames: def.f,
     dateLabel: createdAt.toISOString().slice(0, 10),
@@ -380,12 +425,13 @@ async function seedFile(def) {
 
   const result = await execute(
     `INSERT INTO files
-      (uuid, category_id, folder_id, display_name, original_name, stored_name, relative_path, extension,
+      (uuid, company_id, category_id, folder_id, display_name, original_name, stored_name, relative_path, extension,
        mime_type, kind, size_bytes, checksum, width, height, page_count, thumbnail_file, excerpt, meta,
        source, sender_name, sender_number, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       uuid,
+      company.id,
       category.id,
       folderId,
       cleanName,
@@ -411,23 +457,28 @@ async function seedFile(def) {
     ],
   );
 
+  const displayPath = `/${company.name}/${category.name}${def.f.length ? `/${def.f.join('/')}` : ''}/${cleanName}`;
+
   await logActivity({
     type: source === 'whatsapp' ? 'whatsapp_upload' : 'upload',
     title: source === 'whatsapp' ? `File dari WhatsApp diarsipkan: ${cleanName}` : `File diunggah: ${cleanName}`,
-    description: `/${relativePath}`,
+    description: displayPath,
     actor: source === 'whatsapp' && senderName ? `${senderName} (WhatsApp)` : 'admin',
     fileId: result.insertId,
-    meta: { categoryId: category.id, folderId, sizeBytes, source },
+    meta: { companyId: company.id, categoryId: category.id, folderId, sizeBytes, source },
     createdAt,
   });
 
   return {
     id: result.insertId,
     name: cleanName,
+    companyId: company.id,
+    companyName: company.name,
     categoryId: category.id,
     categoryName: category.name,
     folderId,
     relativePath,
+    displayPath,
     sizeBytes,
     createdAt,
     mimeType: meta.mime_type,
@@ -442,7 +493,17 @@ async function resetDatabase() {
   const connection = await pool.getConnection();
   try {
     await connection.query('SET FOREIGN_KEY_CHECKS = 0');
-    for (const table of ['wa_messages', 'wa_chats', 'activities', 'files', 'folders', 'categories', 'settings']) {
+    for (const table of [
+      'wa_messages',
+      'wa_chats',
+      'activities',
+      'files',
+      'folders',
+      'categories',
+      'companies',
+      'settings',
+      'users',
+    ]) {
       await connection.query(`TRUNCATE TABLE ${table}`);
     }
   } finally {
@@ -524,7 +585,7 @@ async function seedWhatsAppDemo(seededFiles) {
       chatId: chat.id,
       direction: 'out',
       type: 'text',
-      body: `File berhasil diarsipkan.\n\nPath   : /${file.relativePath}\nNama   : ${file.name}\nUkuran : ${formatBytes(file.sizeBytes)}\n\nFile sudah muncul di dashboard WArsip.`,
+      body: `File berhasil diarsipkan.\n\nPath       : ${file.displayPath}\nPerusahaan : ${file.companyName}\nNama       : ${file.name}\nUkuran     : ${formatBytes(file.sizeBytes)}\n\nFile sudah muncul di dashboard WArsip.`,
       createdAt: new Date(at.getTime() + 45000),
       emit: false,
     });
@@ -543,7 +604,7 @@ async function seedWhatsAppDemo(seededFiles) {
     chatId: rina.id,
     direction: 'out',
     type: 'text',
-    body: 'Sudah masuk, Bu Rina. File tersimpan di /Keuangan/2026/Laporan Bulanan/Laporan Keuangan November 2026.pdf',
+    body: 'Sudah masuk, Bu Rina. File tersimpan di /PT. Ayalna Inovasi Group/Keuangan/2026/Laporan Bulanan/Laporan Keuangan November 2026.pdf',
     createdAt: new Date(rinaConversation.getTime() + 40000),
     emit: false,
   });
@@ -598,38 +659,44 @@ async function main() {
   await resetDatabase();
   await resetStorage();
 
-  console.log('  Menyiapkan pengaturan default...');
+  console.log('  Menyiapkan pengaturan default & akun admin...');
   await seedSettings();
+  await ensureAdminBootstrap();
 
-  console.log('  Membuat kategori & struktur folder...');
+  console.log('  Membuat perusahaan, kategori & struktur folder...');
   await seedStructure();
 
-  console.log(`  Membuat ${FILE_DEFS.length} file dummy...`);
+  const totalFiles = COMPANY_DEFS.reduce((sum, company) => sum + company.files.length, 0);
+  console.log(`  Membuat ${totalFiles} file dummy untuk ${COMPANY_DEFS.length} perusahaan...`);
   const seededFiles = [];
   let index = 0;
-  for (const def of FILE_DEFS) {
-    index += 1;
-    const record = await seedFile(def);
-    seededFiles.push(record);
-    process.stdout.write(
-      `\r    ${String(index).padStart(2, '0')}/${FILE_DEFS.length}  ${record.name.slice(0, 56).padEnd(56)}`,
-    );
+  for (const companyDef of COMPANY_DEFS) {
+    for (const def of companyDef.files) {
+      index += 1;
+      const record = await seedFile(def, companyDef);
+      seededFiles.push(record);
+      process.stdout.write(
+        `\r    ${String(index).padStart(2, '0')}/${totalFiles}  ${record.name.slice(0, 48).padEnd(48)}`,
+      );
+    }
   }
   process.stdout.write('\n');
 
   console.log('  Membuat contoh percakapan WhatsApp...');
   await seedWhatsAppDemo(seededFiles);
 
-  const [fileStats, chatStats] = await Promise.all([
+  const [fileStats, chatStats, companyStats] = await Promise.all([
     query('SELECT COUNT(*) AS files, COALESCE(SUM(size_bytes), 0) AS bytes FROM files'),
     query('SELECT COUNT(*) AS chats FROM wa_chats'),
+    query('SELECT COUNT(*) AS companies FROM companies'),
   ]);
 
   console.log('\n  Seeder selesai.\n');
-  console.log(`  Kategori : ${categoryByName.size}`);
-  console.log(`  Folder   : ${folderByKey.size}`);
-  console.log(`  File     : ${Number(fileStats[0]?.files || 0)} (${formatBytes(Number(fileStats[0]?.bytes || 0))})`);
-  console.log(`  Chat demo: ${Number(chatStats[0]?.chats || 0)}`);
+  console.log(`  Perusahaan: ${Number(companyStats[0]?.companies || 0)}`);
+  console.log(`  Kategori  : ${categoryByName.size}`);
+  console.log(`  Folder    : ${folderByKey.size}`);
+  console.log(`  File      : ${Number(fileStats[0]?.files || 0)} (${formatBytes(Number(fileStats[0]?.bytes || 0))})`);
+  console.log(`  Chat demo : ${Number(chatStats[0]?.chats || 0)}`);
   console.log('\n  Jalankan backend (npm run dev) lalu buka frontend http://localhost:8888\n');
 }
 

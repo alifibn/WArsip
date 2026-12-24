@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Building2,
   ChevronsDown,
   ChevronsUp,
   Download,
@@ -15,13 +16,13 @@ import {
   X,
 } from 'lucide-react';
 import { TreeView } from '../components/archive/TreeView';
+import { CompanySwitcher } from '../components/files/CompanySwitcher';
 import { DirectoryPicker } from '../components/files/DirectoryPicker';
 import { useFileDialogs } from '../components/files/useFileDialogs';
-import { Badge } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog';
 import { EmptyState } from '../components/ui/EmptyState';
-import { Input, Textarea } from '../components/ui/Field';
+import { Input, Select, Textarea } from '../components/ui/Field';
 import { FileTypeBadge } from '../components/ui/FileIcon';
 import { Modal } from '../components/ui/Modal';
 import { PageHeader } from '../components/ui/PageHeader';
@@ -33,7 +34,7 @@ import { formatBytes, formatDate, formatNumber } from '../lib/format';
 import { useApiQuery } from '../lib/useApi';
 import { useDirectory } from '../lib/useDirectory';
 
-const TYPE_LABEL = { category: 'Kategori', folder: 'Folder', file: 'File' };
+const TYPE_LABEL = { company: 'Perusahaan', category: 'Kategori', folder: 'Folder', file: 'File' };
 
 function countFolders(node) {
   if (!node?.children) return 0;
@@ -54,11 +55,12 @@ function collectFolderIds(node) {
 export default function ArchivePage() {
   const toast = useToast();
   const directory = useDirectory();
-  const treeQuery = useApiQuery('/tree');
+  const [companyFilter, setCompanyFilter] = useState('');
+  const treeQuery = useApiQuery(companyFilter ? `/tree?companyId=${companyFilter}` : '/tree');
   useLiveRefresh(['archive:updated'], treeQuery.refresh);
 
   const tree = treeQuery.data;
-  const categories = tree?.categories ?? [];
+  const companies = tree?.companies ?? [];
   const totals = tree?.totals;
 
   const fileDialogs = useFileDialogs({ onChanged: () => treeQuery.refresh({ silent: true }) });
@@ -69,8 +71,13 @@ export default function ArchivePage() {
   const [fileDetail, setFileDetail] = useState(null);
   const initializedRef = useRef(false);
 
+  const [companyDialogOpen, setCompanyDialogOpen] = useState(false);
+  const [companyForm, setCompanyForm] = useState({ name: '', shortName: '', description: '' });
+  const [companySaving, setCompanySaving] = useState(false);
+  const [companyError, setCompanyError] = useState('');
+
   const [categoryDialogOpen, setCategoryDialogOpen] = useState(false);
-  const [categoryForm, setCategoryForm] = useState({ name: '', description: '' });
+  const [categoryForm, setCategoryForm] = useState({ companyId: '', name: '', description: '' });
   const [categorySaving, setCategorySaving] = useState(false);
   const [categoryError, setCategoryError] = useState('');
 
@@ -85,6 +92,7 @@ export default function ArchivePage() {
   const [renameError, setRenameError] = useState('');
 
   const [moveTarget, setMoveTarget] = useState(null);
+  const [moveCompanyId, setMoveCompanyId] = useState('');
   const [moveCategoryId, setMoveCategoryId] = useState('');
   const [moveParentId, setMoveParentId] = useState('');
   const [moveSaving, setMoveSaving] = useState(false);
@@ -102,19 +110,22 @@ export default function ArchivePage() {
         for (const file of node.files || []) map.set(file.key, file);
       }
     };
-    for (const category of categories) {
-      map.set(category.key, category);
-      walk(category.children || []);
-      for (const file of category.files || []) map.set(file.key, file);
+    for (const company of companies) {
+      map.set(company.key, company);
+      for (const category of company.children || []) {
+        map.set(category.key, category);
+        walk(category.children || []);
+        for (const file of category.files || []) map.set(file.key, file);
+      }
     }
     return map;
-  }, [categories]);
+  }, [companies]);
 
   useEffect(() => {
-    if (initializedRef.current || !categories.length) return;
+    if (initializedRef.current || !companies.length) return;
     initializedRef.current = true;
-    setExpanded(new Set(categories.map((category) => category.key)));
-  }, [categories]);
+    setExpanded(new Set(companies.map((company) => company.key)));
+  }, [companies]);
 
   const selectedNode = selectedKey ? nodeMap.get(selectedKey) : null;
 
@@ -133,7 +144,7 @@ export default function ArchivePage() {
     };
   }, [selectedNode?.key]);
 
-  const folderKeys = useMemo(
+  const branchKeys = useMemo(
     () => [...nodeMap.values()].filter((node) => node.type !== 'file').map((node) => node.key),
     [nodeMap],
   );
@@ -148,11 +159,11 @@ export default function ArchivePage() {
     return { ...node, children, files };
   };
 
-  const filteredCategories = useMemo(() => {
+  const filteredCompanies = useMemo(() => {
     const query = search.trim().toLowerCase();
-    if (!query) return categories;
-    return categories.map((category) => filterNode(category, query)).filter(Boolean);
-  }, [categories, search]);
+    if (!query) return companies;
+    return companies.map((company) => filterNode(company, query)).filter(Boolean);
+  }, [companies, search]);
 
   const refreshAll = () => {
     treeQuery.refresh({ silent: true });
@@ -168,11 +179,30 @@ export default function ArchivePage() {
     });
   };
 
+  const openCreateCompany = () => {
+    setCompanyForm({ name: '', shortName: '', description: '' });
+    setCompanyError('');
+    setCompanyDialogOpen(true);
+  };
+
+  const openCreateCategory = (companyNode = null) => {
+    const fallbackCompanyId = companyFilter || String(directory.companies[0]?.id || '');
+    setCategoryForm({
+      companyId: companyNode ? String(companyNode.id) : fallbackCompanyId,
+      name: '',
+      description: '',
+    });
+    setCategoryError('');
+    setCategoryDialogOpen(true);
+  };
+
   const openCreateFolder = (node) => {
     setFolderTarget({
+      companyId: node.companyId ?? null,
       categoryId: node.type === 'category' ? node.id : node.categoryId,
       parentId: node.type === 'folder' ? node.id : null,
       parentPath: node.path,
+      parentKey: node.key,
     });
     setFolderName('');
     setFolderError('');
@@ -185,14 +215,20 @@ export default function ArchivePage() {
   };
 
   const openMove = (node) => {
+    const companyId = String(node.companyId ?? '');
     setMoveTarget(node);
+    setMoveCompanyId(companyId);
     setMoveCategoryId(String(node.categoryId));
     setMoveParentId(node.parentId ? String(node.parentId) : '');
     setMoveError('');
   };
 
   const handleNodeAction = async (node, action) => {
-    if (action === 'newFolder' && node.type !== 'file') {
+    if (action === 'newCategory' && node.type === 'company') {
+      openCreateCategory(node);
+      return;
+    }
+    if (action === 'newFolder' && (node.type === 'category' || node.type === 'folder')) {
       openCreateFolder(node);
       return;
     }
@@ -221,7 +257,36 @@ export default function ArchivePage() {
     }
   };
 
+  const submitCompany = async () => {
+    if (!companyForm.name.trim()) {
+      setCompanyError('Nama perusahaan wajib diisi.');
+      return;
+    }
+    setCompanySaving(true);
+    setCompanyError('');
+    try {
+      const { data } = await api.post('/companies', {
+        name: companyForm.name.trim(),
+        shortName: companyForm.shortName.trim() || null,
+        description: companyForm.description.trim() || null,
+      });
+      refreshAll();
+      setExpanded((current) => new Set(current).add(`company:${data.company.id}`));
+      setSelectedKey(`company:${data.company.id}`);
+      setCompanyDialogOpen(false);
+      toast.success('Perusahaan dibuat', data.company.path);
+    } catch (error) {
+      setCompanyError(apiError(error));
+    } finally {
+      setCompanySaving(false);
+    }
+  };
+
   const submitCategory = async () => {
+    if (!categoryForm.companyId) {
+      setCategoryError('Pilih perusahaan terlebih dahulu.');
+      return;
+    }
     if (!categoryForm.name.trim()) {
       setCategoryError('Nama kategori wajib diisi.');
       return;
@@ -230,14 +295,19 @@ export default function ArchivePage() {
     setCategoryError('');
     try {
       const { data } = await api.post('/categories', {
+        companyId: Number(categoryForm.companyId),
         name: categoryForm.name.trim(),
         description: categoryForm.description.trim() || null,
       });
       refreshAll();
-      setExpanded((current) => new Set(current).add(`category:${data.category.id}`));
+      setExpanded((current) => {
+        const next = new Set(current);
+        next.add(`company:${categoryForm.companyId}`);
+        return next;
+      });
       setSelectedKey(`category:${data.category.id}`);
       setCategoryDialogOpen(false);
-      toast.success('Kategori dibuat', data.category.name);
+      toast.success('Kategori dibuat', data.category.path);
     } catch (error) {
       setCategoryError(apiError(error));
     } finally {
@@ -261,7 +331,7 @@ export default function ArchivePage() {
       refreshAll();
       setExpanded((current) => {
         const next = new Set(current);
-        if (folderTarget.parentId) next.add(`folder:${folderTarget.parentId}`);
+        if (folderTarget.parentKey) next.add(folderTarget.parentKey);
         else next.add(`category:${folderTarget.categoryId}`);
         return next;
       });
@@ -283,7 +353,8 @@ export default function ArchivePage() {
     setRenameSaving(true);
     setRenameError('');
     try {
-      const endpoint = renameTarget.type === 'category' ? `/categories/${renameTarget.id}` : `/folders/${renameTarget.id}`;
+      const endpoints = { company: '/companies', category: '/categories', folder: '/folders' };
+      const endpoint = `${endpoints[renameTarget.type]}/${renameTarget.id}`;
       await api.patch(endpoint, { name: renameValue.trim() });
       refreshAll();
       toast.success('Nama diperbarui', renameValue.trim());
@@ -297,6 +368,10 @@ export default function ArchivePage() {
 
   const submitMove = async () => {
     if (!moveTarget) return;
+    if (!moveCategoryId) {
+      setMoveError('Pilih kategori tujuan terlebih dahulu.');
+      return;
+    }
     setMoveSaving(true);
     setMoveError('');
     try {
@@ -318,10 +393,15 @@ export default function ArchivePage() {
     if (!deleteTarget) return;
     setDeleting(true);
     try {
-      const endpoint = deleteTarget.type === 'category' ? `/categories/${deleteTarget.id}` : `/folders/${deleteTarget.id}`;
+      const endpoints = { company: '/companies', category: '/categories', folder: '/folders' };
+      const endpoint = `${endpoints[deleteTarget.type]}/${deleteTarget.id}`;
       const { data } = await api.delete(endpoint);
       toast.success(
-        deleteTarget.type === 'category' ? 'Kategori dihapus' : 'Folder dihapus',
+        deleteTarget.type === 'company'
+          ? 'Perusahaan dihapus'
+          : deleteTarget.type === 'category'
+            ? 'Kategori dihapus'
+            : 'Folder dihapus',
         `${data.deletedFiles ?? 0} file ikut terhapus.`,
       );
       setSelectedKey(null);
@@ -334,18 +414,23 @@ export default function ArchivePage() {
     }
   };
 
-  const moveExcludedIds = useMemo(() => (moveTarget ? collectFolderIds(moveTarget) : new Set()), [moveTarget]);
-  const moveFolderOptions = directory.folders.filter((folder) => !moveExcludedIds.has(folder.id));
+  const moveExcluded = useMemo(() => (moveTarget ? collectFolderIds(moveTarget) : new Set()), [moveTarget]);
+  const moveFolderOptions = directory.folders.filter((folder) => !moveExcluded.has(folder.id));
+  const deleteScopeLabel =
+    deleteTarget?.type === 'company' ? 'perusahaan' : deleteTarget?.type === 'category' ? 'kategori' : 'folder';
 
   return (
     <div className="space-y-5">
       <PageHeader
         eyebrow="Workspace"
         title="Arsip folder"
-        description="Struktur kategori → folder → subfolder → file dengan garis penghubung presisi ala perintah tree. Klik node untuk detail dan aksi cepat."
+        description="Hierarki perusahaan → kategori → subfolder → file dengan garis penghubung presisi ala perintah tree. Pilih perusahaan di filter untuk mempersempit tampilan."
         actions={
           <>
-            <Button variant="secondary" size="sm" icon={FolderPlus} onClick={() => setCategoryDialogOpen(true)}>
+            <Button variant="secondary" size="sm" icon={Building2} onClick={openCreateCompany}>
+              Perusahaan baru
+            </Button>
+            <Button variant="secondary" size="sm" icon={FolderPlus} onClick={() => openCreateCategory()}>
               Kategori baru
             </Button>
             <Button
@@ -364,8 +449,9 @@ export default function ArchivePage() {
         }
       />
 
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
         {[
+          { label: 'Perusahaan', value: formatNumber(totals?.companies ?? 0) },
           { label: 'Kategori', value: formatNumber(totals?.categories ?? 0) },
           { label: 'Folder', value: formatNumber(totals?.folders ?? 0) },
           { label: 'File', value: formatNumber(totals?.files ?? 0) },
@@ -373,7 +459,7 @@ export default function ArchivePage() {
         ].map((item) => (
           <div key={item.label} className="rounded-field border border-line bg-surface px-3 py-2.5 shadow-soft">
             <p className="text-[10px] uppercase tracking-[0.14em] text-faint">{item.label}</p>
-            <p className="mt-0.5 font-mono text-sm font-medium text-ink">{item.value}</p>
+            <p className="mt-0.5 text-sm font-medium text-ink">{item.value}</p>
           </div>
         ))}
       </div>
@@ -381,14 +467,24 @@ export default function ArchivePage() {
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_340px]">
         <section className="overflow-hidden rounded-card border border-line bg-surface shadow-soft">
           <div className="flex flex-col gap-3 border-b border-line px-4 py-3.5 lg:flex-row lg:items-center">
+            <CompanySwitcher
+              companies={directory.companies}
+              value={companyFilter}
+              onChange={(value) => {
+                setCompanyFilter(value);
+                setSelectedKey(null);
+              }}
+              allLabel="Semua perusahaan"
+              className="lg:w-[248px]"
+            />
             <div className="relative flex-1">
               <Search size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-faint" />
               <input
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
-                placeholder="Cari folder atau file…"
+                placeholder="Cari perusahaan, folder, atau file…"
                 aria-label="Cari di arsip"
-                className="h-9 w-full rounded-field border border-line bg-surface pl-9 pr-8 font-mono text-xs text-ink placeholder:text-faint focus:border-accent focus:outline-none"
+                className="h-9 w-full rounded-field border border-line bg-surface pl-9 pr-8 text-xs text-ink placeholder:text-faint focus:border-accent focus:outline-none"
               />
               {search ? (
                 <button
@@ -402,20 +498,11 @@ export default function ArchivePage() {
               ) : null}
             </div>
             <div className="flex flex-wrap items-center gap-1.5">
-              <Button variant="secondary" size="sm" icon={ChevronsDown} onClick={() => setExpanded(new Set(folderKeys))}>
+              <Button variant="secondary" size="sm" icon={ChevronsDown} onClick={() => setExpanded(new Set(branchKeys))}>
                 Perluas
               </Button>
               <Button variant="secondary" size="sm" icon={ChevronsUp} onClick={() => setExpanded(new Set())}>
                 Ciutkan
-              </Button>
-              <Button
-                variant="ghost"
-                size="sm"
-                icon={RefreshCw}
-                onClick={() => treeQuery.refresh({ silent: true })}
-                loading={treeQuery.loading && Boolean(tree)}
-              >
-                Segarkan
               </Button>
             </div>
           </div>
@@ -433,14 +520,14 @@ export default function ArchivePage() {
                   </div>
                 ))}
               </div>
-            ) : filteredCategories.length === 0 ? (
+            ) : filteredCompanies.length === 0 ? (
               <EmptyState
                 icon={FolderTree}
                 title={search ? 'Tidak ada hasil yang cocok' : 'Arsip masih kosong'}
                 description={
                   search
                     ? 'Coba kata kunci lain, atau hapus pencarian untuk melihat seluruh struktur.'
-                    : 'Buat kategori pertama, lalu folder, lalu unggah file — atau kirim file lewat bot WhatsApp.'
+                    : 'Buat perusahaan pertama, lalu kategori, folder, dan unggah file — atau kirim file lewat bot WhatsApp.'
                 }
                 action={
                   search ? (
@@ -448,15 +535,15 @@ export default function ArchivePage() {
                       Hapus pencarian
                     </Button>
                   ) : (
-                    <Button size="sm" icon={FolderPlus} onClick={() => setCategoryDialogOpen(true)}>
-                      Buat kategori
+                    <Button size="sm" icon={Building2} onClick={openCreateCompany}>
+                      Buat perusahaan
                     </Button>
                   )
                 }
               />
             ) : (
               <TreeView
-                categories={filteredCategories}
+                companies={filteredCompanies}
                 expanded={expanded}
                 onToggle={toggleNode}
                 selectedKey={selectedKey}
@@ -468,9 +555,9 @@ export default function ArchivePage() {
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line px-4 py-2.5">
-            <span className="font-mono text-[9px] text-faint">├── folder&nbsp;&nbsp;└── file&nbsp;&nbsp;│ cabang</span>
-            <span className="font-mono text-[9px] text-faint">
-              {search ? `${filteredCategories.length} kategori cocok · ` : ''}
+            <span className="font-tree text-[9px] text-faint">├── cabang&nbsp;&nbsp;└── akhir&nbsp;&nbsp;│ garis</span>
+            <span className="text-[9px] text-faint">
+              {search ? `${filteredCompanies.length} perusahaan cocok · ` : ''}
               {formatNumber(totals?.files ?? 0)} file · {formatBytes(totals?.sizeBytes ?? 0)}
             </span>
           </div>
@@ -480,13 +567,12 @@ export default function ArchivePage() {
           {selectedNode ? (
             <section className="rounded-card border border-line bg-surface shadow-soft">
               <div className="flex items-center justify-between gap-3 border-b border-line px-4 py-3">
-                <p className="font-mono text-[9px] uppercase tracking-[0.16em] text-faint">
-                  {TYPE_LABEL[selectedNode.type]}
-                </p>
+                <p className="text-[9px] uppercase tracking-[0.16em] text-faint">{TYPE_LABEL[selectedNode.type]}</p>
                 <button
                   type="button"
                   onClick={() => setSelectedKey(null)}
                   className="rounded-md p-1 text-faint transition-colors hover:bg-surface-muted hover:text-ink"
+                  aria-label="Tutup detail"
                 >
                   <X size={13} />
                 </button>
@@ -496,13 +582,19 @@ export default function ArchivePage() {
                   {selectedNode.type === 'file' ? (
                     <FileTypeBadge extension={selectedNode.extension} kind={selectedNode.kind} />
                   ) : (
-                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] border border-line bg-accent-soft text-accent">
-                      <FolderTree size={16} />
+                    <span
+                      className={
+                        selectedNode.type === 'company'
+                          ? 'flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-accent-gradient text-accent-ink'
+                          : 'flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] border border-line bg-accent-soft text-accent'
+                      }
+                    >
+                      {selectedNode.type === 'company' ? <Building2 size={16} /> : <FolderTree size={16} />}
                     </span>
                   )}
                   <div className="min-w-0">
                     <p className="break-words text-sm font-semibold text-ink">{selectedNode.name}</p>
-                    <p className="mt-0.5 break-all font-mono text-[10px] leading-relaxed text-faint">
+                    <p className="mt-0.5 break-all text-[10px] leading-relaxed text-faint">
                       {selectedNode.path || `/${selectedNode.name}`}
                     </p>
                   </div>
@@ -513,71 +605,58 @@ export default function ArchivePage() {
                     <>
                       <div className="rounded-field border border-line bg-surface-muted/40 px-2.5 py-2">
                         <p className="text-faint">Ukuran</p>
-                        <p className="mt-0.5 font-mono text-ink">
-                          {formatBytes(fileDetail?.sizeBytes ?? selectedNode.sizeBytes)}
-                        </p>
+                        <p className="mt-0.5 text-ink">{formatBytes(fileDetail?.sizeBytes ?? selectedNode.sizeBytes)}</p>
                       </div>
                       <div className="rounded-field border border-line bg-surface-muted/40 px-2.5 py-2">
                         <p className="text-faint">Format</p>
-                        <p className="mt-0.5 font-mono text-ink">
-                          {selectedNode.extension ? `.${selectedNode.extension}` : 'file'}
+                        <p className="mt-0.5 text-ink">{selectedNode.extension ? `.${selectedNode.extension}` : 'file'}</p>
+                      </div>
+                      <div className="rounded-field border border-line bg-surface-muted/40 px-2.5 py-2">
+                        <p className="text-faint">Perusahaan</p>
+                        <p className="mt-0.5 break-words text-ink">
+                          {fileDetail?.companyName || selectedNode.companyName || '—'}
                         </p>
                       </div>
-                      {fileDetail?.pageCount ? (
-                        <div className="rounded-field border border-line bg-surface-muted/40 px-2.5 py-2">
-                          <p className="text-faint">Halaman</p>
-                          <p className="mt-0.5 font-mono text-ink">{fileDetail.pageCount}</p>
-                        </div>
-                      ) : null}
-                      {fileDetail?.width && fileDetail?.height ? (
-                        <div className="rounded-field border border-line bg-surface-muted/40 px-2.5 py-2">
-                          <p className="text-faint">Dimensi</p>
-                          <p className="mt-0.5 font-mono text-ink">
-                            {fileDetail.width}×{fileDetail.height}
-                          </p>
-                        </div>
-                      ) : null}
                       <div className="rounded-field border border-line bg-surface-muted/40 px-2.5 py-2">
                         <p className="text-faint">Diarsipkan</p>
-                        <p className="mt-0.5 font-mono text-ink">
-                          {formatDate(fileDetail?.createdAt ?? selectedNode.createdAt)}
-                        </p>
+                        <p className="mt-0.5 text-ink">{formatDate(fileDetail?.createdAt ?? selectedNode.createdAt)}</p>
                       </div>
-                      {fileDetail?.source ? (
-                        <div className="rounded-field border border-line bg-surface-muted/40 px-2.5 py-2">
-                          <p className="text-faint">Sumber</p>
-                          <p className="mt-0.5 font-mono text-ink">
-                            {fileDetail.source === 'whatsapp' ? 'WhatsApp' : 'Dashboard'}
-                          </p>
-                        </div>
-                      ) : null}
                     </>
                   ) : (
                     <>
                       <div className="rounded-field border border-line bg-surface-muted/40 px-2.5 py-2">
                         <p className="text-faint">File</p>
-                        <p className="mt-0.5 font-mono text-ink">{formatNumber(selectedNode.fileCount)}</p>
+                        <p className="mt-0.5 text-ink">{formatNumber(selectedNode.fileCount)}</p>
                       </div>
                       <div className="rounded-field border border-line bg-surface-muted/40 px-2.5 py-2">
                         <p className="text-faint">Ukuran</p>
-                        <p className="mt-0.5 font-mono text-ink">{formatBytes(selectedNode.totalSize)}</p>
+                        <p className="mt-0.5 text-ink">{formatBytes(selectedNode.totalSize)}</p>
                       </div>
                       <div className="rounded-field border border-line bg-surface-muted/40 px-2.5 py-2">
-                        <p className="text-faint">Subfolder</p>
-                        <p className="mt-0.5 font-mono text-ink">
-                          {selectedNode.type === 'category'
-                            ? countFolders(selectedNode)
-                            : selectedNode.children?.length ?? 0}
+                        <p className="text-faint">{selectedNode.type === 'company' ? 'Kategori' : 'Subfolder'}</p>
+                        <p className="mt-0.5 text-ink">
+                          {selectedNode.type === 'company'
+                            ? selectedNode.categoryCount ?? selectedNode.children?.length ?? 0
+                            : selectedNode.type === 'category'
+                              ? countFolders(selectedNode)
+                              : selectedNode.children?.length ?? 0}
                         </p>
                       </div>
                       <div className="rounded-field border border-line bg-surface-muted/40 px-2.5 py-2">
                         <p className="text-faint">Dibuat</p>
-                        <p className="mt-0.5 font-mono text-ink">{formatDate(selectedNode.createdAt)}</p>
+                        <p className="mt-0.5 text-ink">{formatDate(selectedNode.createdAt)}</p>
                       </div>
                     </>
                   )}
                 </div>
+
                 {selectedNode.type === 'category' && selectedNode.description ? (
+                  <p className="mt-3 rounded-field border border-line bg-surface-muted/40 px-3 py-2 text-[11px] leading-relaxed text-muted">
+                    {selectedNode.description}
+                  </p>
+                ) : null}
+
+                {selectedNode.type === 'company' && selectedNode.description ? (
                   <p className="mt-3 rounded-field border border-line bg-surface-muted/40 px-3 py-2 text-[11px] leading-relaxed text-muted">
                     {selectedNode.description}
                   </p>
@@ -642,7 +721,30 @@ export default function ArchivePage() {
                         Hapus file
                       </Button>
                     </>
-                  ) : (
+                  ) : selectedNode.type === 'company' ? (
+                    <>
+                      <Button size="sm" icon={FolderPlus} onClick={() => openCreateCategory(selectedNode)}>
+                        Kategori baru
+                      </Button>
+                      <div className="grid grid-cols-2 gap-2">
+                        <Button variant="secondary" size="sm" icon={Pencil} onClick={() => openRename(selectedNode)}>
+                          Ganti nama
+                        </Button>
+                        <Button variant="secondary" size="sm" icon={UploadCloud} to="/unggah">
+                          Unggah
+                        </Button>
+                      </div>
+                      <Button
+                        variant="danger-ghost"
+                        size="sm"
+                        icon={Trash2}
+                        onClick={() => setDeleteTarget(selectedNode)}
+                      >
+                        Hapus perusahaan
+                      </Button>
+                    </>
+                  ) : null}
+                  {selectedNode.type === 'category' || selectedNode.type === 'folder' ? (
                     <>
                       <Button size="sm" icon={FolderPlus} onClick={() => openCreateFolder(selectedNode)}>
                         Folder baru
@@ -675,7 +777,7 @@ export default function ArchivePage() {
                         Hapus {selectedNode.type === 'category' ? 'kategori' : 'folder'}
                       </Button>
                     </>
-                  )}
+                  ) : null}
                 </div>
               </div>
             </section>
@@ -686,29 +788,30 @@ export default function ArchivePage() {
                   <FolderTree size={16} />
                 </span>
                 <div>
-                  <p className="font-mono text-[9px] uppercase tracking-[0.16em] text-faint">Eksplorasi</p>
+                  <p className="text-[9px] uppercase tracking-[0.16em] text-faint">Eksplorasi</p>
                   <h2 className="text-sm font-semibold text-ink">Panduan tree</h2>
                 </div>
               </div>
               <div className="mt-4 rounded-field border border-line bg-surface-muted/40 p-3">
-                <pre className="overflow-x-auto font-mono text-[10.5px] leading-relaxed text-muted">{`/Keuangan
-├── 2025
-└── 2026
-    ├── Laporan Bulanan
-    └── Pajak`}</pre>
+                <pre className="overflow-x-auto font-tree text-[10.5px] leading-relaxed text-muted">{`/PT. Ayalna Inovasi Group
+├── Keuangan
+│   ├── 2026
+│   │   └── Laporan Bulanan
+│   └── 2025
+└── HR & Legal`}</pre>
               </div>
               <p className="mt-3 text-[11px] leading-relaxed text-muted">
-                Klik node untuk membuka detail di panel ini. Tombol panah membuka cabang; ikon di kanan baris
-                menyediakan aksi cepat.
+                Perusahaan menjadi akar struktur. Klik node untuk membuka detail di panel ini; tombol panah membuka
+                cabang dan ikon di kanan baris menyediakan aksi cepat.
               </p>
               <div className="mt-4 grid grid-cols-2 gap-2">
                 <div className="rounded-field border border-line bg-surface-muted/40 px-3 py-2">
-                  <p className="text-[10px] text-faint">Kategori</p>
-                  <p className="font-mono text-sm text-ink">{formatNumber(totals?.categories ?? 0)}</p>
+                  <p className="text-[10px] text-faint">Perusahaan</p>
+                  <p className="text-sm text-ink">{formatNumber(totals?.companies ?? 0)}</p>
                 </div>
                 <div className="rounded-field border border-line bg-surface-muted/40 px-3 py-2">
-                  <p className="text-[10px] text-faint">Folder</p>
-                  <p className="font-mono text-sm text-ink">{formatNumber(totals?.folders ?? 0)}</p>
+                  <p className="text-[10px] text-faint">Kategori</p>
+                  <p className="text-sm text-ink">{formatNumber(totals?.categories ?? 0)}</p>
                 </div>
               </div>
             </section>
@@ -717,10 +820,54 @@ export default function ArchivePage() {
       </div>
 
       <Modal
+        open={companyDialogOpen}
+        onClose={companySaving ? undefined : () => setCompanyDialogOpen(false)}
+        title="Perusahaan baru"
+        description="Perusahaan adalah akar hierarki arsip: Perusahaan → Kategori → Subfolder → File."
+        size="md"
+        footer={
+          <>
+            <Button variant="ghost" onClick={() => setCompanyDialogOpen(false)} disabled={companySaving}>
+              Batal
+            </Button>
+            <Button onClick={submitCompany} loading={companySaving} icon={Building2}>
+              Buat perusahaan
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-3">
+          <Input
+            label="Nama perusahaan"
+            value={companyForm.name}
+            onChange={(event) => setCompanyForm((current) => ({ ...current, name: event.target.value }))}
+            placeholder="mis. PT. Ayalna Inovasi Group"
+            autoFocus
+            error={companyError}
+          />
+          <Input
+            label="Nama singkat"
+            hint="Opsional"
+            value={companyForm.shortName}
+            onChange={(event) => setCompanyForm((current) => ({ ...current, shortName: event.target.value }))}
+            placeholder="mis. AIG"
+          />
+          <Textarea
+            label="Deskripsi"
+            hint="Opsional"
+            rows={3}
+            value={companyForm.description}
+            onChange={(event) => setCompanyForm((current) => ({ ...current, description: event.target.value }))}
+            placeholder="Deskripsi singkat perusahaan"
+          />
+        </div>
+      </Modal>
+
+      <Modal
         open={categoryDialogOpen}
         onClose={categorySaving ? undefined : () => setCategoryDialogOpen(false)}
         title="Kategori baru"
-        description="Kategori adalah cabang utama pada struktur arsip."
+        description="Kategori berada di bawah perusahaan yang dipilih."
         size="md"
         footer={
           <>
@@ -734,6 +881,20 @@ export default function ArchivePage() {
         }
       >
         <div className="space-y-3">
+          <Select
+            label="Perusahaan"
+            value={categoryForm.companyId}
+            onChange={(event) => setCategoryForm((current) => ({ ...current, companyId: event.target.value }))}
+          >
+            <option value="" disabled>
+              Pilih perusahaan…
+            </option>
+            {directory.companies.map((company) => (
+              <option key={company.id} value={company.id}>
+                {company.name}
+              </option>
+            ))}
+          </Select>
           <Input
             label="Nama kategori"
             value={categoryForm.name}
@@ -779,7 +940,7 @@ export default function ArchivePage() {
             autoFocus
             error={folderError}
           />
-          <p className="break-all rounded-field border border-line bg-surface-muted/60 px-3 py-2 font-mono text-[11px] text-muted">
+          <p className="break-all rounded-field border border-line bg-surface-muted/60 px-3 py-2 text-[11px] text-muted">
             {folderTarget?.parentPath}/{folderName.trim() || '…'}
           </p>
         </div>
@@ -789,7 +950,11 @@ export default function ArchivePage() {
         open={Boolean(renameTarget)}
         onClose={renameSaving ? undefined : () => setRenameTarget(null)}
         title={`Ganti nama ${renameTarget ? TYPE_LABEL[renameTarget.type].toLowerCase() : ''}`}
-        description="Nama folder fisik di storage ikut diperbarui, termasuk path seluruh isinya."
+        description={
+          renameTarget?.type === 'company'
+            ? 'Nama perusahaan diperbarui di database. Folder fisik (slug) tetap dipertahankan agar path file tidak berubah.'
+            : 'Nama folder fisik di storage ikut diperbarui, termasuk path seluruh isinya.'
+        }
         size="sm"
         footer={
           <>
@@ -810,7 +975,7 @@ export default function ArchivePage() {
             autoFocus
             error={renameError}
           />
-          <p className="break-all rounded-field border border-line bg-surface-muted/60 px-3 py-2 font-mono text-[11px] text-muted">
+          <p className="break-all rounded-field border border-line bg-surface-muted/60 px-3 py-2 text-[11px] text-muted">
             {renameTarget?.path}
           </p>
         </div>
@@ -835,18 +1000,29 @@ export default function ArchivePage() {
       >
         <div className="space-y-3">
           <DirectoryPicker
+            companies={directory.companies}
             categories={directory.categories}
             folders={moveFolderOptions}
+            showCompany
+            companyId={moveCompanyId}
             categoryId={moveCategoryId}
             folderId={moveParentId}
-            onCategoryChange={setMoveCategoryId}
+            onCompanyChange={(value) => {
+              setMoveCompanyId(value);
+              setMoveCategoryId('');
+              setMoveParentId('');
+            }}
+            onCategoryChange={(value) => {
+              setMoveCategoryId(value);
+              setMoveParentId('');
+            }}
             onFolderChange={setMoveParentId}
             disabled={moveSaving || directory.loading}
             rootLabel="Root kategori (tanpa induk)"
           />
           <p className="text-[11px] leading-relaxed text-muted">
-            Folder tidak dapat dipindahkan ke dalam dirinya sendiri atau turunannya. Pilih kategori lain untuk
-            memindahkan lintas kategori.
+            Folder tidak dapat dipindahkan ke dalam dirinya sendiri atau turunannya. Pilih perusahaan atau kategori
+            lain untuk memindahkan lintas perusahaan.
           </p>
           {moveError ? <p className="text-xs text-danger">{moveError}</p> : null}
         </div>
@@ -857,18 +1033,29 @@ export default function ArchivePage() {
         onClose={() => setDeleteTarget(null)}
         onConfirm={submitDelete}
         loading={deleting}
-        title={deleteTarget?.type === 'category' ? 'Hapus kategori?' : 'Hapus folder?'}
+        title={
+          deleteTarget?.type === 'company'
+            ? 'Hapus perusahaan?'
+            : deleteTarget?.type === 'category'
+              ? 'Hapus kategori?'
+              : 'Hapus folder?'
+        }
         description="Seluruh isi di dalamnya akan dihapus permanen dari penyimpanan dan database."
-        confirmLabel={deleteTarget?.type === 'category' ? 'Hapus kategori' : 'Hapus folder'}
+        confirmLabel={`Hapus ${deleteScopeLabel}`}
       >
         {deleteTarget ? (
           <div className="space-y-1.5">
             <p className="font-medium text-ink">{deleteTarget.name}</p>
-            <p className="break-all font-mono text-[11px] text-muted">{deleteTarget.path}</p>
+            <p className="break-all text-[11px] text-muted">{deleteTarget.path}</p>
             <p className="text-xs text-muted">
               {formatNumber(deleteTarget.fileCount)} file dan{' '}
-              {deleteTarget.type === 'category' ? countFolders(deleteTarget) : (deleteTarget.children?.length ?? 0)}{' '}
-              subfolder akan ikut terhapus ({formatBytes(deleteTarget.totalSize)}).
+              {deleteTarget.type === 'company'
+                ? deleteTarget.categoryCount ?? deleteTarget.children?.length ?? 0
+                : deleteTarget.type === 'category'
+                  ? countFolders(deleteTarget)
+                  : deleteTarget.children?.length ?? 0}{' '}
+              {deleteTarget.type === 'company' ? 'kategori' : 'subfolder'} akan ikut terhapus (
+              {formatBytes(deleteTarget.totalSize)}).
             </p>
             <p className="pt-1 text-xs font-medium text-danger">Tindakan ini tidak dapat dibatalkan.</p>
           </div>
@@ -879,3 +1066,6 @@ export default function ArchivePage() {
     </div>
   );
 }
+
+
+

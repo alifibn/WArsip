@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { RefreshCw, RotateCcw, Search, SlidersHorizontal, UploadCloud } from 'lucide-react';
 import { useFileDialogs } from '../components/files/useFileDialogs';
+import { CompanySwitcher } from '../components/files/CompanySwitcher';
 import { DocumentRow } from '../components/documents/DocumentRow';
 import { Button } from '../components/ui/Button';
 import { EmptyState } from '../components/ui/EmptyState';
@@ -14,7 +15,7 @@ import { useApiQuery, useDebouncedValue } from '../lib/useApi';
 import { useDirectory } from '../lib/useDirectory';
 
 const PAGE_SIZE = 12;
-const INITIAL_FILTERS = { search: '', categoryId: '', extension: '', from: '', to: '', sort: 'newest' };
+const INITIAL_FILTERS = { search: '', companyId: '', categoryId: '', extension: '', from: '', to: '', sort: 'newest' };
 
 
 export default function DocumentsPage() {
@@ -24,11 +25,14 @@ export default function DocumentsPage() {
 
   const debouncedSearch = useDebouncedValue(filters.search, 350);
   const directory = useDirectory();
-  const extensionsQuery = useApiQuery('/files/extensions?kind=document');
+  const extensionsUrl = filters.companyId
+    ? `/files/extensions?kind=document&companyId=${filters.companyId}`
+    : '/files/extensions?kind=document';
+  const extensionsQuery = useApiQuery(extensionsUrl);
 
   useEffect(() => {
     setPage(1);
-  }, [debouncedSearch, filters.categoryId, filters.extension, filters.from, filters.to, filters.sort]);
+  }, [debouncedSearch, filters.companyId, filters.categoryId, filters.extension, filters.from, filters.to, filters.sort]);
 
   const queryString = useMemo(() => {
     const params = new URLSearchParams({
@@ -38,6 +42,7 @@ export default function DocumentsPage() {
       sort: filters.sort,
     });
     if (debouncedSearch.trim()) params.set('search', debouncedSearch.trim());
+    if (filters.companyId) params.set('companyId', filters.companyId);
     if (filters.categoryId) params.set('categoryId', filters.categoryId);
     if (filters.extension) params.set('extension', filters.extension);
     if (filters.from) params.set('from', filters.from);
@@ -52,7 +57,16 @@ export default function DocumentsPage() {
   const files = filesQuery.data?.files ?? [];
   const pagination = filesQuery.data?.pagination;
   const initialLoading = filesQuery.loading && !filesQuery.data;
-  const activeFilters = [filters.categoryId, filters.extension, filters.from, filters.to].filter(Boolean).length;
+  const activeFilters = [filters.companyId, filters.categoryId, filters.extension, filters.from, filters.to].filter(
+    Boolean,
+  ).length;
+  const categoryOptions = useMemo(
+    () =>
+      directory.categories.filter(
+        (category) => !filters.companyId || String(category.companyId) === String(filters.companyId),
+      ),
+    [directory.categories, filters.companyId],
+  );
 
   const updateFilter = (key, value) => setFilters((current) => ({ ...current, [key]: value }));
   const resetFilters = () => {
@@ -129,14 +143,23 @@ export default function DocumentsPage() {
         </div>
 
         {showFilters ? (
-          <div className="mt-4 grid gap-3 border-t border-line pt-4 sm:grid-cols-2 xl:grid-cols-4">
+          <div className="mt-4 grid gap-3 border-t border-line pt-4 sm:grid-cols-2 xl:grid-cols-5">
+            <CompanySwitcher
+              companies={directory.companies}
+              value={filters.companyId}
+              onChange={(value) =>
+                setFilters((current) => ({ ...current, companyId: value, categoryId: '' }))
+              }
+              label="Perusahaan"
+              showLabel
+            />
             <Select
               label="Kategori"
               value={filters.categoryId}
               onChange={(event) => updateFilter('categoryId', event.target.value)}
             >
               <option value="">Semua kategori</option>
-              {directory.categories.map((category) => (
+              {categoryOptions.map((category) => (
                 <option key={category.id} value={category.id}>
                   {category.name} ({category.fileCount})
                 </option>

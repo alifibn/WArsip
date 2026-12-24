@@ -27,10 +27,14 @@ import { processWithPython } from './pythonService.js';
 
 /** Bentuk file yang aman & konsisten untuk dikirim ke frontend. */
 export function serializeFile(row, index = null) {
-  const categoryName = row.category_name ?? index?.categoryById.get(row.category_id)?.name ?? '';
-  const folderPath = row.folder_id
-    ? index?.entries.get(row.folder_id)?.path ?? `/${categoryName}`
-    : `/${categoryName}`;
+  const companyRow = index?.companyById.get(row.company_id);
+  const companyName = row.company_name ?? companyRow?.name ?? '';
+  const companySlug = row.company_slug ?? companyRow?.slug ?? '';
+  const category = index?.categoryById.get(row.category_id);
+  const categoryName = row.category_name ?? category?.name ?? '';
+  const categorySlug = category?.slug ?? '';
+  const folderEntry = row.folder_id ? index?.entries.get(row.folder_id) : null;
+  const folderPath = folderEntry ? folderEntry.path : `/${companyName}/${categoryName}`;
   const meta = parseJsonColumn(row.meta, null);
   const hasThumbnail = Boolean(row.thumbnail_file);
   return {
@@ -52,10 +56,15 @@ export function serializeFile(row, index = null) {
     source: row.source,
     senderName: row.sender_name ?? null,
     senderNumber: row.sender_number ?? null,
+    companyId: row.company_id ?? category?.companyId ?? null,
+    companyName,
+    companySlug,
     categoryId: row.category_id,
     categoryName,
+    categorySlug,
     folderId: row.folder_id ?? null,
     folderPath,
+    displayPath: `${folderPath}/${row.display_name}`,
     relativePath: row.relative_path,
     hasThumbnail,
     thumbnailUrl: hasThumbnail ? `/api/files/${row.id}/thumbnail` : null,
@@ -68,7 +77,11 @@ export function serializeFile(row, index = null) {
 
 export async function getFileRow(id) {
   const row = await queryOne(
-    'SELECT f.*, c.name AS category_name FROM files f JOIN categories c ON c.id = f.category_id WHERE f.id = ?',
+    `SELECT f.*, c.name AS category_name, co.name AS company_name, co.slug AS company_slug
+     FROM files f
+     JOIN categories c ON c.id = f.category_id
+     JOIN companies co ON co.id = f.company_id
+     WHERE f.id = ?`,
     [id],
   );
   if (!row) throw notFound('File tidak ditemukan');
@@ -113,6 +126,7 @@ export async function ingestFile({
   sourcePath,
   originalName,
   customName = null,
+  companyId = null,
   categoryId,
   folderId = null,
   source = 'dashboard',
@@ -123,7 +137,7 @@ export async function ingestFile({
   uuid = null,
 }) {
   const index = await loadDirectoryIndex();
-  const { category, folder, segments } = index.directorySegments({ categoryId, folderId });
+  const { company, category, folder, segments } = index.directorySegments({ companyId, categoryId, folderId });
 
   const cleanOriginal = sanitizeFileName(originalName || 'file');
   const ext = safeExtension(cleanOriginal);
@@ -177,13 +191,13 @@ export async function ingestFile({
     const extension = meta.extension || ext.replace(/^\./, '') || '';
 
     const columns = [
-      'uuid', 'category_id', 'folder_id', 'display_name', 'original_name', 'stored_name',
+      'uuid', 'company_id', 'category_id', 'folder_id', 'display_name', 'original_name', 'stored_name',
       'relative_path', 'extension', 'mime_type', 'kind', 'size_bytes', 'checksum',
       'width', 'height', 'page_count', 'thumbnail_file', 'excerpt', 'meta',
       'source', 'sender_name', 'sender_number',
     ];
     const values = [
-      fileUuid, category.id, folder?.id ?? null, displayName, cleanOriginal, storedName,
+      fileUuid, company.id, category.id, folder?.id ?? null, displayName, cleanOriginal, storedName,
       relativePath, extension, meta.mime_type || 'application/octet-stream', meta.kind || 'other',
       sizeBytes, checksum, meta.width ?? null, meta.height ?? null, meta.page_count ?? null,
       thumbnailFile, meta.excerpt || null, metaJson, source, senderName, senderNumber,
@@ -204,15 +218,22 @@ export async function ingestFile({
         title: fromWhatsApp
           ? `File dari WhatsApp diarsipkan: ${displayName}`
           : `File diunggah: ${displayName}`,
-        description: `/${relativePath}`,
+        description: `/${company.name}/${category.name}${folder ? `/${folder.names.join('/')}` : ''}/${displayName}`,
         actor: fromWhatsApp && senderName ? `${senderName} (WhatsApp)` : actor,
         fileId: result.insertId,
-        meta: { categoryId: category.id, folderId: folder?.id ?? null, sizeBytes, source },
+        meta: {
+          companyId: company.id,
+          categoryId: category.id,
+          folderId: folder?.id ?? null,
+          sizeBytes,
+          source,
+        },
       });
     }
     emitEvent('archive:updated', {
       action: 'file:created',
       fileId: result.insertId,
+      companyId: company.id,
       categoryId: category.id,
       folderId: folder?.id ?? null,
     });
@@ -317,9 +338,10 @@ export async function moveFile({ id, categoryId, folderId = null, actor = 'admin
   }
   try {
     await execute(
-      `UPDATE files SET category_id = ?, folder_id = ?, display_name = ?, stored_name = ?, relative_path = ?
+      `UPDATE files SET company_id = ?, category_id = ?, folder_id = ?, display_name = ?, stored_name = ?, relative_path = ?
        WHERE id = ?`,
       [
+        target.company.id,
         target.category.id,
         target.folder?.id ?? null,
         newDisplay,

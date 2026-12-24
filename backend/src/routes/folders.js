@@ -17,12 +17,18 @@ export default async function folderRoutes(fastify) {
   fastify.addHook('preHandler', fastify.authenticate);
 
   // Daftar folder datar (untuk dropdown & modal pindah)
-  fastify.get('/', async () => {
+  fastify.get('/', async (request) => {
+    const companyId = request.query?.companyId
+      ? toInt(request.query.companyId, { min: 1, label: 'Perusahaan' })
+      : null;
     const index = await loadDirectoryIndex();
     const folders = [...index.entries.values()]
+      .filter((entry) => !companyId || entry.companyId === companyId)
       .map((entry) => ({
         id: entry.id,
         name: entry.name,
+        companyId: entry.companyId,
+        companyName: entry.companyName,
         categoryId: entry.categoryId,
         categoryName: entry.categoryName,
         parentId: entry.parentId ?? null,

@@ -11,7 +11,11 @@ import { optionalString, requireString, serializeDate, toInt } from '../utils/va
 export default async function categoryRoutes(fastify) {
   fastify.addHook('preHandler', fastify.authenticate);
 
-  fastify.get('/', async () => {
+  fastify.get('/', async (request) => {
+    const companyId = request.query?.companyId
+      ? toInt(request.query.companyId, { min: 1, label: 'Perusahaan' })
+      : null;
+
     const [index, fileAgg] = await Promise.all([
       loadDirectoryIndex(),
       query(
@@ -24,24 +28,36 @@ export default async function categoryRoutes(fastify) {
     for (const folder of index.folders) {
       folderCount.set(folder.categoryId, (folderCount.get(folder.categoryId) || 0) + 1);
     }
-    const categories = index.categories.map((category) => ({
-      id: category.id,
-      name: category.name,
-      description: category.description ?? null,
-      path: `/${category.name}`,
-      folderCount: folderCount.get(category.id) || 0,
-      fileCount: Number(fileByCategory.get(category.id)?.files || 0),
-      totalSize: Number(fileByCategory.get(category.id)?.total_size || 0),
-      createdAt: serializeDate(category.createdAt),
-    }));
+
+    const categories = index.categories
+      .filter((category) => !companyId || category.companyId === companyId)
+      .map((category) => {
+        const company = index.companyById.get(category.companyId);
+        return {
+          id: category.id,
+          companyId: category.companyId,
+          companyName: company?.name ?? '',
+          companySlug: company?.slug ?? '',
+          name: category.name,
+          slug: category.slug,
+          description: category.description ?? null,
+          path: `/${company?.name ?? ''}/${category.name}`,
+          folderCount: folderCount.get(category.id) || 0,
+          fileCount: Number(fileByCategory.get(category.id)?.files || 0),
+          totalSize: Number(fileByCategory.get(category.id)?.total_size || 0),
+          createdAt: serializeDate(category.createdAt),
+        };
+      });
+
     return { categories };
   });
 
   fastify.post('/', async (request, reply) => {
     const body = request.body || {};
+    const companyId = toInt(body.companyId, { min: 1, required: true, label: 'Perusahaan' });
     const name = requireString(body.name, { label: 'Nama kategori', maxLength: 80 });
     const description = optionalString(body.description, { label: 'Deskripsi', maxLength: 255 });
-    const category = await createCategory({ name, description, actor: 'admin' });
+    const category = await createCategory({ companyId, name, description, actor: 'admin' });
     return reply.code(201).send({ category });
   });
 

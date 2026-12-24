@@ -12,6 +12,7 @@ import { formatBytes } from '../../lib/format';
 export function ArchiveMediaDialog({ message, open, onClose, onSaved }) {
   const toast = useToast();
   const directory = useDirectory();
+  const [companyId, setCompanyId] = useState('');
   const [categoryId, setCategoryId] = useState('');
   const [folderId, setFolderId] = useState('');
   const [name, setName] = useState('');
@@ -20,6 +21,7 @@ export function ArchiveMediaDialog({ message, open, onClose, onSaved }) {
 
   useEffect(() => {
     if (!open) return;
+    setCompanyId('');
     setCategoryId('');
     setFolderId('');
     setName('');
@@ -27,14 +29,15 @@ export function ArchiveMediaDialog({ message, open, onClose, onSaved }) {
   }, [open, message?.id]);
 
   const submit = async () => {
-    if (!message || !categoryId) {
-      setError('Pilih kategori tujuan terlebih dahulu.');
+    if (!message || !companyId || !categoryId) {
+      setError('Pilih perusahaan dan kategori tujuan terlebih dahulu.');
       return;
     }
     setSaving(true);
     setError('');
     try {
       await api.post(`/whatsapp/messages/${message.id}/archive`, {
+        companyId: Number(companyId),
         categoryId: Number(categoryId),
         folderId: folderId ? Number(folderId) : null,
         name: name.trim() || undefined,
@@ -81,11 +84,22 @@ export function ArchiveMediaDialog({ message, open, onClose, onSaved }) {
         </div>
 
         <DirectoryPicker
+          companies={directory.companies}
           categories={directory.categories}
           folders={directory.folders}
+          showCompany
+          companyId={companyId}
           categoryId={categoryId}
           folderId={folderId}
-          onCategoryChange={setCategoryId}
+          onCompanyChange={(value) => {
+            setCompanyId(value);
+            setCategoryId('');
+            setFolderId('');
+          }}
+          onCategoryChange={(value) => {
+            setCategoryId(value);
+            setFolderId('');
+          }}
           onFolderChange={setFolderId}
           disabled={saving || directory.loading}
         />

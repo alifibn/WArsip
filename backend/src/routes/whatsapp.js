@@ -49,6 +49,10 @@ export default async function whatsappRoutes(fastify) {
   fastify.post('/messages/:messageId/archive', async (request, reply) => {
     const messageId = toInt(request.params.messageId, { min: 1, required: true, label: 'ID pesan' });
     const body = request.body || {};
+    const companyId =
+      body.companyId === null || body.companyId === undefined || body.companyId === ''
+        ? null
+        : toInt(body.companyId, { min: 1, label: 'Perusahaan' });
     const categoryId = toInt(body.categoryId, { min: 1, required: true, label: 'Kategori' });
     const folderId =
       body.folderId === null || body.folderId === undefined || body.folderId === ''
@@ -89,6 +93,7 @@ export default async function whatsappRoutes(fastify) {
         sourcePath: sourceAbs,
         originalName: message.media_name,
         customName,
+        companyId,
         categoryId,
         folderId,
         source: 'whatsapp',

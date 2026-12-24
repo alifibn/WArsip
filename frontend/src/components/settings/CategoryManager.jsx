@@ -14,9 +14,11 @@ import { Modal } from '../ui/Modal';
 export function CategoryManager() {
   const toast = useToast();
   const directory = useDirectory();
+  const companies = directory.companies;
   const categories = directory.categories;
   const folders = directory.folders;
 
+  const [selectedCompanyId, setSelectedCompanyId] = useState('');
   const [selectedCategoryId, setSelectedCategoryId] = useState('');
   const [newCategory, setNewCategory] = useState({ name: '', description: '' });
   const [creatingCategory, setCreatingCategory] = useState(false);
@@ -35,16 +37,36 @@ export function CategoryManager() {
   const [deleting, setDeleting] = useState(false);
 
   useEffect(() => {
-    if (!categories.length) {
+    if (!companies.length) {
+      setSelectedCompanyId('');
+      return;
+    }
+    if (!selectedCompanyId || !companies.some((company) => String(company.id) === String(selectedCompanyId))) {
+      setSelectedCompanyId(String(companies[0].id));
+    }
+  }, [companies, selectedCompanyId]);
+
+  const companyCategories = useMemo(
+    () => categories.filter((category) => String(category.companyId) === String(selectedCompanyId)),
+    [categories, selectedCompanyId],
+  );
+  const selectedCompany = companies.find((company) => String(company.id) === String(selectedCompanyId)) || null;
+
+  useEffect(() => {
+    if (!companyCategories.length) {
       setSelectedCategoryId('');
       return;
     }
-    if (!selectedCategoryId || !categories.some((category) => String(category.id) === selectedCategoryId)) {
-      setSelectedCategoryId(String(categories[0].id));
+    if (
+      !selectedCategoryId ||
+      !companyCategories.some((category) => String(category.id) === String(selectedCategoryId))
+    ) {
+      setSelectedCategoryId(String(companyCategories[0].id));
     }
-  }, [categories, selectedCategoryId]);
+  }, [companyCategories, selectedCategoryId]);
 
-  const selectedCategory = categories.find((category) => String(category.id) === String(selectedCategoryId)) || null;
+  const selectedCategory =
+    companyCategories.find((category) => String(category.id) === String(selectedCategoryId)) || null;
   const categoryFolders = useMemo(
     () =>
       folders
@@ -54,6 +76,10 @@ export function CategoryManager() {
   );
 
   const submitCategory = async () => {
+    if (!selectedCompanyId) {
+      setCategoryError('Pilih perusahaan terlebih dahulu.');
+      return;
+    }
     if (!newCategory.name.trim()) {
       setCategoryError('Nama kategori wajib diisi.');
       return;
@@ -62,6 +88,7 @@ export function CategoryManager() {
     setCategoryError('');
     try {
       const { data } = await api.post('/categories', {
+        companyId: Number(selectedCompanyId),
         name: newCategory.name.trim(),
         description: newCategory.description.trim() || null,
       });
@@ -150,7 +177,9 @@ export function CategoryManager() {
           <div>
             <p className="font-mono text-[10px] uppercase tracking-[0.18em] text-faint">Struktur</p>
             <h2 className="mt-0.5 text-sm font-semibold text-ink">Kategori &amp; folder</h2>
-            <p className="mt-1 text-xs text-muted">Kelola cabang utama arsip beserta folder induk dan subfoldernya.</p>
+            <p className="mt-1 text-xs text-muted">
+              Kelola kategori dan folder di bawah perusahaan yang dipilih.
+            </p>
           </div>
           <Button
             variant="secondary"
@@ -169,13 +198,42 @@ export function CategoryManager() {
           </p>
         ) : null}
 
+        <div className="mt-4 flex flex-col gap-2 rounded-field border border-line bg-surface-muted/30 px-3 py-2.5 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-center gap-2">
+            <span className="font-mono text-[9px] uppercase tracking-[0.16em] text-faint">Perusahaan</span>
+            <Select
+              value={selectedCompanyId}
+              onChange={(event) => {
+                setSelectedCompanyId(event.target.value);
+                setSelectedCategoryId('');
+              }}
+              className="h-9 min-w-[240px] text-xs"
+            >
+              <option value="" disabled>
+                Pilih perusahaan…
+              </option>
+              {companies.map((company) => (
+                <option key={company.id} value={company.id}>
+                  {company.name}
+                </option>
+              ))}
+            </Select>
+          </div>
+          {selectedCompany ? (
+            <p className="text-[11px] text-muted">
+              {formatNumber(selectedCompany.categoryCount)} kategori · {formatNumber(selectedCompany.folderCount)}{' '}
+              folder · {formatNumber(selectedCompany.fileCount)} file
+            </p>
+          ) : null}
+        </div>
+
         <div className="mt-4 grid gap-4 lg:grid-cols-[290px_1fr]">
           <div className="rounded-field border border-line bg-surface-muted/30 p-3">
             <p className="mb-2 font-mono text-[9px] uppercase tracking-[0.16em] text-faint">
-              Kategori ({categories.length})
+              Kategori ({companyCategories.length})
             </p>
             <ul className="max-h-[320px] space-y-1 overflow-y-auto pr-1">
-              {categories.map((category) => {
+              {companyCategories.map((category) => {
                 const active = String(category.id) === String(selectedCategoryId);
                 return (
                   <li
@@ -243,7 +301,7 @@ export function CategoryManager() {
               <div className="flex flex-wrap items-start justify-between gap-3 rounded-field border border-line bg-surface-muted/30 px-3.5 py-3">
                 <div className="min-w-0">
                   <p className="truncate text-sm font-semibold text-ink">{selectedCategory.name}</p>
-                  <p className="mt-0.5 truncate font-mono text-[10px] text-faint">/{selectedCategory.name}</p>
+                  <p className="mt-0.5 truncate font-mono text-[10px] text-faint">{selectedCategory.path}</p>
                   {selectedCategory.description ? (
                     <p className="mt-1 text-[11px] leading-relaxed text-muted">{selectedCategory.description}</p>
                   ) : null}
@@ -308,7 +366,7 @@ export function CategoryManager() {
                         className="flex items-center gap-2 px-3 py-2"
                         style={{ paddingLeft: 12 + Math.max(0, folder.depth - 1) * 16 }}
                       >
-                        <span className="font-mono text-[11px] text-tree">└──</span>
+                        <span className="font-tree text-[11px] text-tree">└──</span>
                         <div className="min-w-0 flex-1">
                           <p className="truncate font-mono text-[11.5px] text-ink-soft">{folder.name}</p>
                           <p className="truncate font-mono text-[9px] text-faint">{folder.path}</p>
@@ -390,7 +448,7 @@ export function CategoryManager() {
           <div className="space-y-1.5">
             <p className="font-medium text-ink">{deleteTarget.name}</p>
             <p className="break-all font-mono text-[11px] text-muted">
-              {deleteTarget.type === 'category' ? `/${deleteTarget.name}` : deleteTarget.path}
+              {deleteTarget.type === 'category' ? deleteTarget.path || `/${deleteTarget.name}` : deleteTarget.path}
             </p>
             {deleteTarget.type === 'category' ? (
               <p className="text-xs text-muted">

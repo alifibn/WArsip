@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ImageOff, RefreshCw, Search, UploadCloud } from 'lucide-react';
 import { useFileDialogs } from '../components/files/useFileDialogs';
+import { CompanySwitcher } from '../components/files/CompanySwitcher';
 import { MediaLightbox } from '../components/media/MediaLightbox';
 import { Button } from '../components/ui/Button';
 import { EmptyState } from '../components/ui/EmptyState';
@@ -15,7 +16,7 @@ import { useApiQuery, useDebouncedValue } from '../lib/useApi';
 import { useDirectory } from '../lib/useDirectory';
 
 const PAGE_SIZE = 18;
-const INITIAL_FILTERS = { search: '', categoryId: '', mediaType: 'media', sort: 'newest' };
+const INITIAL_FILTERS = { search: '', companyId: '', categoryId: '', mediaType: 'media', sort: 'newest' };
 
 export default function MediaPage() {
   const [filters, setFilters] = useState(INITIAL_FILTERS);
@@ -26,7 +27,7 @@ export default function MediaPage() {
 
   useEffect(() => {
     setPage(1);
-  }, [debouncedSearch, filters.categoryId, filters.mediaType, filters.sort]);
+  }, [debouncedSearch, filters.companyId, filters.categoryId, filters.mediaType, filters.sort]);
 
   const queryString = useMemo(() => {
     const params = new URLSearchParams({
@@ -36,6 +37,7 @@ export default function MediaPage() {
       sort: filters.sort,
     });
     if (debouncedSearch.trim()) params.set('search', debouncedSearch.trim());
+    if (filters.companyId) params.set('companyId', filters.companyId);
     if (filters.categoryId) params.set('categoryId', filters.categoryId);
     return `/files?${params.toString()}`;
   }, [filters, page, debouncedSearch]);
@@ -47,6 +49,13 @@ export default function MediaPage() {
   const pagination = filesQuery.data?.pagination;
   const initialLoading = filesQuery.loading && !filesQuery.data;
   const fileDialogs = useFileDialogs({ onChanged: () => filesQuery.refresh({ silent: true }) });
+  const categoryOptions = useMemo(
+    () =>
+      directory.categories.filter(
+        (category) => !filters.companyId || String(category.companyId) === String(filters.companyId),
+      ),
+    [directory.categories, filters.companyId],
+  );
 
   const openLightbox = (file) => {
     const index = files.findIndex((item) => item.id === file.id);
@@ -91,6 +100,15 @@ export default function MediaPage() {
           aria-label="Cari media"
         />
         <div className="flex flex-wrap items-center gap-2">
+          <CompanySwitcher
+            companies={directory.companies}
+            value={filters.companyId}
+            onChange={(value) =>
+              setFilters((current) => ({ ...current, companyId: value, categoryId: '' }))
+            }
+            label="Perusahaan"
+            className="w-[190px]"
+          />
           <Select
             value={filters.categoryId}
             onChange={(event) => setFilters((current) => ({ ...current, categoryId: event.target.value }))}
@@ -98,7 +116,7 @@ export default function MediaPage() {
             aria-label="Kategori"
           >
             <option value="">Semua kategori</option>
-            {directory.categories.map((category) => (
+            {categoryOptions.map((category) => (
               <option key={category.id} value={category.id}>
                 {category.name}
               </option>

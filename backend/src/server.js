@@ -9,6 +9,7 @@ import { closePool, pingDatabase } from './db/pool.js';
 import { registerAuth } from './plugins/auth.js';
 import { closeSocket, initSocket } from './realtime/socket.js';
 import registerRoutes from './routes/index.js';
+import { ensureAdminBootstrap } from './services/adminAuthService.js';
 import { initWhatsApp, shutdownWhatsApp } from './services/whatsapp/waManager.js';
 import { HttpError } from './utils/errors.js';
 import { ensureStorageDirs } from './utils/paths.js';
@@ -75,6 +76,8 @@ async function main() {
     fastify.log.warn(
       `MySQL belum dapat dihubungi (${dbPing.error || 'unknown'}). Jalankan MySQL lalu impor database/schema.sql.`,
     );
+  } else {
+    await ensureAdminBootstrap();
   }
 
   initSocket(fastify);
@@ -87,7 +90,7 @@ async function main() {
   console.log(`  Health   : ${base}/api/health`);
   console.log(`  SocketIO : ${base}/socket.io`);
   console.log(`  Storage  : ${env.storageRoot}`);
-  console.log(`  Admin    : ${env.adminUsername} (password dari .env)\n`);
+  console.log(`  Admin    : ${env.adminUsername} (kredensial MySQL, bootstrap .env)\n`);
 
   let shuttingDown = false;
   const shutdown = async (signal) => {

@@ -32,6 +32,7 @@ export default function UploadPage() {
   const maxFileSizeMb = settingsQuery.data?.bot?.maxFileSizeMb ?? 50;
 
   const [queue, setQueue] = useState([]);
+  const [companyId, setCompanyId] = useState('');
   const [categoryId, setCategoryId] = useState('');
   const [folderId, setFolderId] = useState('');
   const [customName, setCustomName] = useState('');
@@ -47,9 +48,14 @@ export default function UploadPage() {
     () => directory.folders.filter((folder) => String(folder.categoryId) === String(categoryId)),
     [directory.folders, categoryId],
   );
+  const selectedCompany = directory.companies.find((company) => String(company.id) === String(companyId));
   const selectedCategory = directory.categories.find((category) => String(category.id) === String(categoryId));
   const selectedFolder = foldersInCategory.find((folder) => String(folder.id) === String(folderId));
-  const targetPath = selectedFolder?.path || (selectedCategory ? `/${selectedCategory.name}` : 'Belum memilih kategori');
+  const targetPath = selectedFolder?.path
+    ? selectedFolder.path
+    : selectedCategory
+      ? `/${selectedCompany?.name || 'Perusahaan'}/${selectedCategory.name}`
+      : 'Belum memilih perusahaan & kategori';
   const pendingCount = queue.filter((item) => item.status !== 'done').length;
 
   const updateQueueItem = (id, patch) =>
@@ -93,8 +99,8 @@ export default function UploadPage() {
   };
 
   const createFolder = async () => {
-    if (!categoryId) {
-      toast.error('Pilih kategori dulu', 'Folder baru membutuhkan kategori induk.');
+    if (!companyId || !categoryId) {
+      toast.error('Pilih perusahaan & kategori dulu', 'Folder baru membutuhkan kategori induk.');
       return;
     }
     const name = newFolderName.trim();
@@ -120,7 +126,7 @@ export default function UploadPage() {
   };
 
   const startUpload = async () => {
-    if (!categoryId || !queue.length) return;
+    if (!companyId || !categoryId || !queue.length) return;
     setUploading(true);
     let success = 0;
     let failed = 0;
@@ -130,6 +136,7 @@ export default function UploadPage() {
       try {
         const form = new FormData();
         form.append('file', item.file, item.file.name);
+        form.append('companyId', companyId);
         form.append('categoryId', categoryId);
         if (folderId) form.append('folderId', folderId);
         if (queue.length === 1 && customName.trim()) form.append('name', customName.trim());
@@ -164,7 +171,7 @@ export default function UploadPage() {
       <PageHeader
         eyebrow="Sistem"
         title="Unggah file"
-        description={`Tarik file ke area unggah, pilih kategori & subfolder tujuan, lalu arsipkan. Batas ukuran saat ini ${maxFileSizeMb} MB per file.`}
+        description={`Tarik file ke area unggah, pilih perusahaan → kategori → subfolder tujuan, lalu arsipkan. Batas ukuran saat ini ${maxFileSizeMb} MB per file.`}
         actions={
           doneCount > 0 ? (
             <Button variant="secondary" size="sm" icon={Trash2} onClick={clearCompleted}>
@@ -346,23 +353,34 @@ export default function UploadPage() {
             {directory.error ? <p className="mt-3 text-xs text-danger">{directory.error}</p> : null}
 
             <DirectoryPicker
+              companies={directory.companies}
               categories={directory.categories}
               folders={directory.folders}
+              showCompany
+              companyId={companyId}
               categoryId={categoryId}
               folderId={folderId}
+              onCompanyChange={(value) => {
+                setCompanyId(value);
+                setCategoryId('');
+                setFolderId('');
+                setNewFolderParentId('');
+              }}
               onCategoryChange={(value) => {
                 setCategoryId(value);
+                setFolderId('');
                 setNewFolderParentId('');
               }}
               onFolderChange={setFolderId}
               disabled={uploading || directory.loading}
-              className="mt-4 grid gap-3"
+              className="mt-4"
             />
 
             <button
               type="button"
               onClick={() => setShowNewFolder((value) => !value)}
-              className="mt-3 inline-flex items-center gap-1.5 text-xs font-medium text-accent transition-opacity hover:opacity-80"
+              disabled={!companyId || !categoryId}
+              className="mt-3 inline-flex items-center gap-1.5 text-xs font-medium text-accent transition-opacity hover:opacity-80 disabled:cursor-not-allowed disabled:opacity-40"
             >
               <FolderPlus size={14} />
               {showNewFolder ? 'Tutup form folder baru' : 'Buat folder baru'}
@@ -431,7 +449,7 @@ export default function UploadPage() {
               icon={UploadCloud}
               onClick={startUpload}
               loading={uploading}
-              disabled={uploading || pendingCount === 0 || !categoryId}
+              disabled={uploading || pendingCount === 0 || !companyId || !categoryId}
             >
               {uploading ? `Mengunggah ${overallProgress}%` : `Arsipkan ${pendingCount} file`}
             </Button>

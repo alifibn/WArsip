@@ -1,4 +1,15 @@
-import { ChevronRight, Download, Eye, Folder, FolderInput, FolderOpen, FolderPlus, Pencil, Trash2 } from 'lucide-react';
+import {
+  Building2,
+  ChevronRight,
+  Download,
+  Eye,
+  Folder,
+  FolderInput,
+  FolderOpen,
+  FolderPlus,
+  Pencil,
+  Trash2,
+} from 'lucide-react';
 import { API_BASE } from '../../lib/api';
 import { formatBytes } from '../../lib/format';
 import { cn } from '../../lib/cn';
@@ -33,6 +44,15 @@ function ActionButton({ icon: Icon, label, onClick, href, danger = false }) {
 }
 
 function NodeActions({ node, onAction }) {
+  if (node.type === 'company') {
+    return (
+      <>
+        <ActionButton icon={FolderPlus} label="Kategori baru" onClick={() => onAction(node, 'newCategory')} />
+        <ActionButton icon={Pencil} label="Ganti nama perusahaan" onClick={() => onAction(node, 'rename')} />
+        <ActionButton icon={Trash2} label="Hapus perusahaan" danger onClick={() => onAction(node, 'delete')} />
+      </>
+    );
+  }
   if (node.type === 'category') {
     return (
       <>
@@ -69,6 +89,8 @@ function TreeRow({ node, guides, isLast, expanded, onToggle, selectedKey, onSele
   const childFolders = node.children || [];
   const files = node.files || [];
   const hasChildren = childFolders.length > 0 || files.length > 0;
+  const isCompany = node.type === 'company';
+  const isCategory = node.type === 'category';
 
   return (
     <>
@@ -83,16 +105,16 @@ function TreeRow({ node, guides, isLast, expanded, onToggle, selectedKey, onSele
           }
         }}
         className={cn(
-          'group flex h-[34px] cursor-pointer items-center rounded-md pr-2 transition-colors',
+          'group flex h-[36px] cursor-pointer items-center rounded-md pr-2 transition-colors',
           selectedKey === node.key ? 'bg-accent-soft/80' : 'hover:bg-surface-muted/60',
         )}
       >
         {guides.map((guideLast, index) => (
-          <span key={index} className="shrink-0 whitespace-pre font-mono text-[13px] leading-[34px] text-tree">
+          <span key={index} className="font-tree shrink-0 whitespace-pre text-[13px] leading-[36px] text-tree">
             {guideLast ? '   ' : '│  '}
           </span>
         ))}
-        <span className="shrink-0 whitespace-pre font-mono text-[13px] leading-[34px] text-tree">
+        <span className="font-tree shrink-0 whitespace-pre text-[13px] leading-[36px] text-tree">
           {isLast ? '└── ' : '├── '}
         </span>
 
@@ -107,7 +129,7 @@ function TreeRow({ node, guides, isLast, expanded, onToggle, selectedKey, onSele
               'flex h-6 w-6 shrink-0 items-center justify-center rounded text-faint transition-colors hover:text-ink',
               !hasChildren && 'pointer-events-none opacity-0',
             )}
-            aria-label={open ? 'Ciutkan folder' : 'Perluas folder'}
+            aria-label={open ? 'Ciutkan cabang' : 'Perluas cabang'}
           >
             <ChevronRight size={13} className={cn('transition-transform duration-150', open && 'rotate-90')} />
           </button>
@@ -119,12 +141,20 @@ function TreeRow({ node, guides, isLast, expanded, onToggle, selectedKey, onSele
           <span
             className={cn(
               'mr-2 flex h-6 w-6 shrink-0 items-center justify-center rounded-md border',
-              node.type === 'category'
-                ? 'border-accent/20 bg-accent-soft text-accent'
-                : 'border-line bg-surface-muted text-accent',
+              isCompany
+                ? 'border-accent/25 bg-accent-gradient text-accent-ink'
+                : isCategory
+                  ? 'border-accent/20 bg-accent-soft text-accent'
+                  : 'border-line bg-surface-muted text-accent',
             )}
           >
-            {open ? <FolderOpen size={13} /> : <Folder size={13} />}
+            {isCompany ? (
+              <Building2 size={13} />
+            ) : open ? (
+              <FolderOpen size={13} />
+            ) : (
+              <Folder size={13} />
+            )}
           </span>
         ) : (
           <FileTypeBadge extension={node.extension} kind={node.kind} size="sm" className="mr-2 h-6 w-6 rounded-md" />
@@ -132,19 +162,25 @@ function TreeRow({ node, guides, isLast, expanded, onToggle, selectedKey, onSele
 
         <span
           className={cn(
-            'truncate font-mono text-[12.5px]',
-            node.type === 'category' ? 'font-semibold text-ink' : node.type === 'folder' ? 'text-ink-soft' : 'text-muted',
+            'truncate text-[12.5px]',
+            isCompany
+              ? 'font-semibold uppercase tracking-[0.02em] text-ink'
+              : isCategory
+                ? 'font-semibold text-ink'
+                : node.type === 'folder'
+                  ? 'text-ink-soft'
+                  : 'text-muted',
           )}
         >
           {node.name}
         </span>
 
         {isFolder ? (
-          <span className="ml-2 shrink-0 rounded-full border border-line bg-surface px-1.5 py-0.5 font-mono text-[9px] text-faint">
+          <span className="ml-2 shrink-0 rounded-full border border-line bg-surface px-1.5 py-0.5 text-[9px] text-faint">
             {node.fileCount}
           </span>
         ) : null}
-        <span className="ml-2 shrink-0 font-mono text-[9px] text-faint">
+        <span className="ml-2 shrink-0 text-[9px] text-faint">
           {formatBytes(isFolder ? node.totalSize : node.sizeBytes)}
         </span>
 
@@ -192,15 +228,15 @@ function TreeRow({ node, guides, isLast, expanded, onToggle, selectedKey, onSele
   );
 }
 
-export function TreeView({ categories = [], expanded, onToggle, selectedKey, onSelect, onAction, searchActive = false }) {
+export function TreeView({ companies = [], expanded, onToggle, selectedKey, onSelect, onAction, searchActive = false }) {
   return (
     <div className="min-w-max pb-2 pl-1">
-      {categories.map((category, index) => (
+      {companies.map((company, index) => (
         <TreeRow
-          key={category.key}
-          node={category}
+          key={company.key}
+          node={company}
           guides={[]}
-          isLast={index === categories.length - 1}
+          isLast={index === companies.length - 1}
           expanded={expanded}
           onToggle={onToggle}
           selectedKey={selectedKey}

@@ -6,6 +6,7 @@ import { AuthProvider } from './context/AuthContext';
 import { RealtimeProvider } from './context/RealtimeContext';
 import { ProtectedRoute } from './components/layout/ProtectedRoute';
 import { AppShell } from './components/layout/AppShell';
+import { AttributionLayer } from './components/layout/AttributionLayer';
 import { PageLoader } from './components/ui/PageLoader';
 import LoginPage from './pages/Login.jsx';
 import NotFoundPage from './pages/NotFound.jsx';
@@ -25,6 +26,7 @@ export default function App() {
         <ToastProvider>
           <AuthProvider>
             <RealtimeProvider>
+              <AttributionLayer />
               <Suspense fallback={<PageLoader label="Memuat halaman…" />}>
                 <Routes>
                   <Route path="/login" element={<LoginPage />} />

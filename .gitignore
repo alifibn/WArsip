@@ -11,6 +11,8 @@ node_modules/
 .env
 .env.local
 .env.*.local
+.env.production
+!.env.example
 
 # Build output
 dist/
@@ -54,6 +56,13 @@ Thumbs.db
 *.local
 *.pem
 *.key
+
+# Personal Obsidian documentation (local only)
+docs/obsidian/
+*.obsidian/
+
+# Local analysis / staging artifacts (not part of the app)
+docs/import-flashdrive/
 
 # Brief / catatan lokal (bukan bagian aplikasi)
 AI-PROMPT.md

@@ -779,15 +779,35 @@ async function handleCommand(chat, rawText, context) {
   }
   if (command === 'newfolder') {
     const parts = args.split('/').map((part) => part.trim()).filter(Boolean);
-    if (parts.length < 3) {
+    if (parts.length < 2) {
       await sendBotReply(
         chat,
-        'Format: /newfolder <Perusahaan>/<Kategori>/<Subfolder>\nContoh: /newfolder PT. Ayalna Inovasi Group/Keuangan/2026/Pajak',
+        'Format: /newfolder <Kategori>/<Subfolder>[/<Subfolder>…]\natau /newfolder <Perusahaan>/<Kategori>/<Subfolder>[/…]\nContoh: /newfolder Keuangan/2026/Q4/Desember\n        /newfolder PT. Ayalna Inovasi Group/Keuangan/2026/Pajak',
       );
       return;
     }
-    const [companyName, categoryName, ...segments] = parts;
     try {
+      // Bentuk lengkap diawali nama perusahaan; bentuk singkat langsung nama kategori.
+      // Seluruh rantai induk yang belum ada dibuat otomatis (tanpa batas kedalaman).
+      const tree = await getArchiveTree({ includeFiles: false });
+      const firstPart = parts[0].toLowerCase();
+      const companyMatch = tree.companies.find((company) =>
+        [company.name, company.slug, company.shortName]
+          .filter(Boolean)
+          .some((value) => String(value).toLowerCase() === firstPart),
+      );
+      let companyName = null;
+      let categoryName = parts[0];
+      let segments = parts.slice(1);
+      if (companyMatch) {
+        companyName = parts[0];
+        categoryName = parts[1] || '';
+        segments = parts.slice(2);
+      }
+      if (!categoryName || !segments.length) {
+        await sendBotReply(chat, 'Nama subfolder wajib diisi.\nContoh: /newfolder Keuangan/2026/Q4/Desember');
+        return;
+      }
       const folder = await createFolderByPath({ companyName, categoryName, segments, actor });
       await sendBotReply(chat, `Folder berhasil dibuat.\nPath: ${folder.path}`);
     } catch (error) {

@@ -3,6 +3,7 @@ import {
   deleteCompany,
   getCompany,
   listCompanies,
+  reorderCompanies,
   updateCompany,
 } from '../services/companyService.js';
 import { badRequest } from '../utils/errors.js';
@@ -25,6 +26,17 @@ export default async function companyRoutes(fastify) {
     const description = optionalString(body.description, { label: 'Deskripsi', maxLength: 500 });
     const company = await createCompany({ name, shortName, description, actor: 'admin' });
     return reply.code(201).send({ company });
+  });
+
+  // PUT /api/companies/reorder — simpan urutan kustom (drag & drop)
+  fastify.put('/reorder', async (request) => {
+    const body = request.body || {};
+    const companies = await reorderCompanies({
+      orderedIds: body.orderedIds,
+      items: body.items,
+      actor: 'admin',
+    });
+    return { ok: true, companies };
   });
 
   fastify.patch('/:id', async (request) => {

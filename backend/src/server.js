@@ -4,8 +4,8 @@ import cookie from '@fastify/cookie';
 import jwt from '@fastify/jwt';
 import rateLimit from '@fastify/rate-limit';
 import multipart from '@fastify/multipart';
-import { env } from './config/env.js';
-import { ensureWhatsAppSchema } from './db/migrate.js';
+import { corsOrigins, env } from './config/env.js';
+import { ensureArchiveSchema, ensureWhatsAppSchema } from './db/migrate.js';
 import { closePool, pingDatabase } from './db/pool.js';
 import { registerAuth } from './plugins/auth.js';
 import { closeSocket, initSocket } from './realtime/socket.js';
@@ -17,6 +17,8 @@ import { ensureStorageDirs } from './utils/paths.js';
 
 async function buildServer() {
   const fastify = Fastify({
+    // Di belakang Nginx + Cloudflare: X-Forwarded-* dipakai untuk IP & protokol asli.
+    trustProxy: env.trustProxy,
     logger: env.isProd
       ? { level: env.logLevel }
       : {
@@ -30,7 +32,7 @@ async function buildServer() {
   });
 
   await fastify.register(cors, {
-    origin: [env.clientOrigin, 'http://localhost:8888', 'http://127.0.0.1:8888'],
+    origin: corsOrigins,
     credentials: true,
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
   });
@@ -93,6 +95,18 @@ async function main() {
       );
     } catch (error) {
       fastify.log.error(`Gagal menyiapkan skema riwayat chat WhatsApp: ${error.message}`);
+    }
+
+    // Jamin kolom urutan kustom (sort_order) & hirarki folder rekursif tersedia.
+    try {
+      const archiveSchema = await ensureArchiveSchema({ log: (message) => fastify.log.info(message) });
+      if (archiveSchema.addedColumns.length || archiveSchema.addedIndexes.length) {
+        fastify.log.info(
+          `Skema arsip diperbarui: kolom [${archiveSchema.addedColumns.join(', ') || '-'}], indeks [${archiveSchema.addedIndexes.join(', ') || '-'}]`,
+        );
+      }
+    } catch (error) {
+      fastify.log.error(`Gagal menyiapkan skema arsip: ${error.message}`);
     }
   }
 

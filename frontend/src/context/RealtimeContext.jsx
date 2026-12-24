@@ -53,8 +53,9 @@ export function RealtimeProvider({ children }) {
 
     let cancelled = false;
     const socketUrl = import.meta.env.VITE_SOCKET_URL || window.location.origin;
+    const socketPath = import.meta.env.VITE_SOCKET_PATH || '/socket.io';
     const instance = io(socketUrl, {
-      path: '/socket.io',
+      path: socketPath,
       withCredentials: true,
       transports: ['websocket', 'polling'],
       reconnectionDelay: 800,

@@ -36,11 +36,13 @@ CREATE TABLE IF NOT EXISTS companies (
   short_name  VARCHAR(40) NULL,
   description VARCHAR(500) NULL,
   is_active   TINYINT(1) NOT NULL DEFAULT 1,
+  sort_order  INT NOT NULL DEFAULT 0,
   created_at  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (id),
   UNIQUE KEY uq_companies_name (name),
-  UNIQUE KEY uq_companies_slug (slug)
+  UNIQUE KEY uq_companies_slug (slug),
+  KEY idx_companies_sort (sort_order, id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ------------------------------------------------------------
@@ -50,17 +52,23 @@ CREATE TABLE IF NOT EXISTS companies (
 CREATE TABLE IF NOT EXISTS categories (
   id          INT UNSIGNED NOT NULL AUTO_INCREMENT,
   company_id  INT UNSIGNED NOT NULL,
+  parent_id   INT UNSIGNED NULL,
   name        VARCHAR(120) NOT NULL,
   slug        VARCHAR(120) NOT NULL,
   description VARCHAR(255) NULL,
+  sort_order  INT NOT NULL DEFAULT 0,
   created_at  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (id),
   UNIQUE KEY uq_categories_company_name (company_id, name),
   UNIQUE KEY uq_categories_company_slug (company_id, slug),
   KEY idx_categories_company (company_id),
+  KEY idx_categories_parent (parent_id),
+  KEY idx_categories_sort (company_id, sort_order, id),
   CONSTRAINT fk_categories_company FOREIGN KEY (company_id)
-    REFERENCES companies (id) ON DELETE CASCADE
+    REFERENCES companies (id) ON DELETE CASCADE,
+  CONSTRAINT fk_categories_parent FOREIGN KEY (parent_id)
+    REFERENCES categories (id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ------------------------------------------------------------
@@ -69,14 +77,18 @@ CREATE TABLE IF NOT EXISTS categories (
 -- ------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS folders (
   id          INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  company_id  INT UNSIGNED NOT NULL,
   category_id INT UNSIGNED NOT NULL,
   parent_id   INT UNSIGNED NULL,
   name        VARCHAR(120) NOT NULL,
+  sort_order  INT NOT NULL DEFAULT 0,
   created_at  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (id),
   KEY idx_folders_category (category_id),
   KEY idx_folders_parent (parent_id),
+  KEY idx_folders_company (company_id),
+  KEY idx_folders_sort (category_id, parent_id, sort_order, id),
   CONSTRAINT fk_folders_category FOREIGN KEY (category_id)
     REFERENCES categories (id) ON DELETE CASCADE,
   CONSTRAINT fk_folders_parent FOREIGN KEY (parent_id)

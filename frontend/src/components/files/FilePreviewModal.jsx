@@ -94,15 +94,25 @@ export function FilePreviewModal({ file, open, onClose, onRename, onMove, onDele
       );
     }
     return (
-      <div className="flex flex-col items-center gap-3 px-6 py-10 text-center">
+      <div className="flex w-full flex-col items-center gap-2.5 px-6 py-8 text-center">
         <FileTypeBadge extension={file.extension} kind={file.kind} size="lg" />
-        <p className="text-sm font-medium text-ink">Preview tidak tersedia untuk format ini</p>
-        <p className="max-w-sm text-xs text-muted">
-          File {file.extension ? `.${file.extension}` : 'ini'} dapat diunduh untuk dibuka dengan aplikasi yang sesuai.
+        <p className="break-all text-sm font-medium text-ink">{file.name}</p>
+        <p className="break-all text-[11px] leading-relaxed text-muted">{file.folderPath}</p>
+        <p className="text-[11px] text-faint">
+          {formatBytes(file.sizeBytes)} · {file.extension ? `.${file.extension}` : 'tanpa ekstensi'}
+          {file.createdAt ? ` · ${formatDate(file.createdAt)}` : ''}
         </p>
-        <Button href={file.downloadUrl} variant="secondary" size="sm" icon={Download}>
-          Unduh file
-        </Button>
+        <p className="max-w-sm text-xs text-muted">
+          Pratinjau langsung tidak tersedia untuk format ini. Unduh file untuk membukanya dengan aplikasi yang sesuai.
+        </p>
+        <div className="mt-1 flex flex-wrap items-center justify-center gap-2">
+          <Button href={file.downloadUrl} variant="primary" size="sm" icon={Download}>
+            Unduh File
+          </Button>
+          <Button variant="secondary" size="sm" onClick={onClose}>
+            Tutup
+          </Button>
+        </div>
       </div>
     );
   };

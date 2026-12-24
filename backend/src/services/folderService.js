@@ -2,9 +2,10 @@ import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { MAX_FOLDER_DEPTH } from '../config/env.js';
-import { execute, query, queryOne } from '../db/pool.js';
+import { execute, query, queryOne, withTransaction } from '../db/pool.js';
 import { emitEvent } from '../realtime/socket.js';
 import { badRequest, conflict, notFound } from '../utils/errors.js';
+import { normalizeOrderPayload } from '../utils/order.js';
 import { sanitizeName, storagePath, thumbnailPath } from '../utils/paths.js';
 import { toSlug, uniqueSlug } from '../utils/slug.js';
 import { logActivity } from './activityService.js';
@@ -18,16 +19,19 @@ import { findCompanyByNameOrSlug } from './companyService.js';
 export async function loadDirectoryIndex() {
   const [companies, categories, folders] = await Promise.all([
     query(
-      `SELECT id, name, slug, short_name AS shortName, description, is_active AS isActive, created_at AS createdAt
-       FROM companies ORDER BY name ASC`,
+      `SELECT id, name, slug, short_name AS shortName, description, is_active AS isActive,
+              sort_order AS sortOrder, created_at AS createdAt
+       FROM companies ORDER BY sort_order ASC, id ASC`,
     ),
     query(
-      `SELECT id, company_id AS companyId, name, slug, description, created_at AS createdAt
-       FROM categories ORDER BY name ASC`,
+      `SELECT id, company_id AS companyId, parent_id AS parentId, name, slug, description,
+              sort_order AS sortOrder, created_at AS createdAt
+       FROM categories ORDER BY sort_order ASC, id ASC`,
     ),
     query(
-      `SELECT id, category_id AS categoryId, parent_id AS parentId, name, created_at AS createdAt
-       FROM folders ORDER BY name ASC`,
+      `SELECT id, company_id AS companyId, category_id AS categoryId, parent_id AS parentId, name,
+              sort_order AS sortOrder, created_at AS createdAt
+       FROM folders ORDER BY sort_order ASC, id ASC`,
     ),
   ]);
 
@@ -97,6 +101,7 @@ export async function loadDirectoryIndex() {
   function categoriesByCompany(companyId) {
     return categories.filter((category) => category.companyId === Number(companyId));
   }
+  /** Anak folder langsung dari sebuah kategori (parent_id = NULL), urut sort_order. */
   function rootChildren(categoryId) {
     return childrenByParent.get(`${Number(categoryId)}:root`) || [];
   }
@@ -213,8 +218,12 @@ export async function createCategory({
   const cleanDescription =
     description === null || description === undefined ? null : String(description).trim().slice(0, 255) || null;
 
-  const columns = ['company_id', 'name', 'slug', 'description'];
-  const values = [company.id, cleanName, slug, cleanDescription];
+  const orderRow = await queryOne(
+    'SELECT COALESCE(MAX(sort_order), 0) + 1 AS next FROM categories WHERE company_id = ?',
+    [company.id],
+  );
+  const columns = ['company_id', 'name', 'slug', 'description', 'sort_order'];
+  const values = [company.id, cleanName, slug, cleanDescription, Number(orderRow?.next || 1)];
   if (createdAt) {
     columns.push('created_at', 'updated_at');
     values.push(createdAt, createdAt);
@@ -406,8 +415,12 @@ export async function createFolder({
   const names = [...(parent ? parent.names : []), cleanName];
   fs.mkdirSync(storagePath(company.slug, category.slug, ...names), { recursive: true });
 
-  const columns = ['category_id', 'parent_id', 'name'];
-  const values = [category.id, parentId ?? null, cleanName];
+  const orderRow = await queryOne(
+    'SELECT COALESCE(MAX(sort_order), 0) + 1 AS next FROM folders WHERE category_id = ? AND parent_id <=> ?',
+    [category.id, parentId ?? null],
+  );
+  const columns = ['company_id', 'category_id', 'parent_id', 'name', 'sort_order'];
+  const values = [company.id, category.id, parentId ?? null, cleanName, Number(orderRow?.next || 1)];
   if (createdAt) {
     columns.push('created_at', 'updated_at');
     values.push(createdAt, createdAt);
@@ -615,14 +628,23 @@ export async function moveFolder({ id, targetCategoryId, targetParentId = null, 
     dirMoved = true;
   }
 
+  const orderRow = await queryOne(
+    'SELECT COALESCE(MAX(sort_order), 0) + 1 AS next FROM folders WHERE category_id = ? AND parent_id <=> ? AND id <> ?',
+    [targetCategory.id, targetParentId ?? null, folder.id],
+  );
+  const targetSortOrder = Number(orderRow?.next || 1);
+
   try {
-    await execute('UPDATE folders SET category_id = ?, parent_id = ? WHERE id = ?', [
+    await execute('UPDATE folders SET company_id = ?, category_id = ?, parent_id = ?, sort_order = ? WHERE id = ?', [
+      targetCompany.id,
       targetCategory.id,
       targetParentId ?? null,
+      targetSortOrder,
       folder.id,
     ]);
     if (targetCategory.id !== folder.categoryId) {
-      await execute(`UPDATE folders SET category_id = ? WHERE id IN (${inClause})`, [
+      await execute(`UPDATE folders SET company_id = ?, category_id = ? WHERE id IN (${inClause})`, [
+        targetCompany.id,
         targetCategory.id,
         ...subtreeIds,
       ]);
@@ -643,13 +665,16 @@ export async function moveFolder({ id, targetCategoryId, targetParentId = null, 
     }
   } catch (error) {
     try {
-      await execute('UPDATE folders SET category_id = ?, parent_id = ? WHERE id = ?', [
+      await execute('UPDATE folders SET company_id = ?, category_id = ?, parent_id = ?, sort_order = ? WHERE id = ?', [
+        folder.companyId,
         folder.categoryId,
         folder.parentId ?? null,
+        folder.sortOrder ?? 0,
         folder.id,
       ]);
       if (targetCategory.id !== folder.categoryId) {
-        await execute(`UPDATE folders SET category_id = ? WHERE id IN (${inClause})`, [
+        await execute(`UPDATE folders SET company_id = ?, category_id = ? WHERE id IN (${inClause})`, [
+          folder.companyId,
           folder.categoryId,
           ...subtreeIds,
         ]);
@@ -731,3 +756,107 @@ export async function deleteFolder({ id, actor = 'admin' }) {
     deletedFolders: subtreeIds.length,
   };
 }
+
+// ------------------------------------------------------------------
+// PENGURUTAN KUSTOM (drag & drop di halaman /arsip)
+// ------------------------------------------------------------------
+
+/**
+ * Simpan urutan kustom kategori di dalam satu perusahaan.
+ * Menerima `{ orderedIds: [...] }` atau `{ items: [{ id, sort_order }] }`.
+ */
+export async function reorderCategories({ companyId = null, orderedIds, items, actor = 'admin' }) {
+  const ids = normalizeOrderPayload({ orderedIds, items });
+  const placeholders = ids.map(() => '?').join(', ');
+  const rows = await query(
+    `SELECT id, company_id AS companyId, name FROM categories WHERE id IN (${placeholders})`,
+    ids,
+  );
+  if (rows.length !== ids.length) throw badRequest('Sebagian kategori tidak ditemukan');
+
+  const companyIds = new Set(rows.map((row) => Number(row.companyId)));
+  if (companyIds.size > 1) throw badRequest('Kategori yang diurutkan harus berasal dari perusahaan yang sama');
+  const scopeCompanyId = companyId ? Number(companyId) : [...companyIds][0];
+  if (companyId && !companyIds.has(Number(companyId))) {
+    throw badRequest('Kategori tidak berada di perusahaan yang dipilih');
+  }
+
+  await withTransaction(async (connection) => {
+    for (let index = 0; index < ids.length; index += 1) {
+      await connection.execute('UPDATE categories SET sort_order = ? WHERE id = ?', [index + 1, ids[index]]);
+    }
+  });
+
+  const byId = new Map(rows.map((row) => [row.id, row.name]));
+  await logActivity({
+    type: 'categories_reordered',
+    title: 'Urutan kategori diperbarui',
+    description: ids.map((id) => byId.get(id)).filter(Boolean).join(' → ').slice(0, 480),
+    actor,
+    meta: { companyId: scopeCompanyId, orderedIds: ids },
+  });
+  emitEvent('archive:updated', { action: 'categories:reordered', companyId: scopeCompanyId });
+  return { ok: true, companyId: scopeCompanyId, orderedIds: ids };
+}
+
+/**
+ * Simpan urutan saudara (siblings) pada pohon folder di level mana pun.
+ * Semua ID wajib punya `category_id` dan `parent_id` yang sama sehingga
+ * subfolder tidak mungkin terlempar ke induk/level lain.
+ */
+export async function reorderFolders({ orderedIds, items, categoryId = null, parentId = null, actor = 'admin' }) {
+  const ids = normalizeOrderPayload({ orderedIds, items });
+  const placeholders = ids.map(() => '?').join(', ');
+  const rows = await query(
+    `SELECT id, company_id AS companyId, category_id AS categoryId, parent_id AS parentId, name
+       FROM folders WHERE id IN (${placeholders})`,
+    ids,
+  );
+  if (rows.length !== ids.length) throw badRequest('Sebagian folder tidak ditemukan');
+
+  const first = rows[0];
+  const sameScope = rows.every(
+    (row) =>
+      Number(row.categoryId) === Number(first.categoryId) &&
+      Number(row.parentId ?? 0) === Number(first.parentId ?? 0),
+  );
+  if (!sameScope) throw badRequest('Folder yang diurutkan harus memiliki induk dan kategori yang sama');
+  if (categoryId !== null && categoryId !== undefined && Number(categoryId) !== Number(first.categoryId)) {
+    throw badRequest('Folder tidak berada dalam kategori yang dipilih');
+  }
+  if (parentId !== null && parentId !== undefined && Number(parentId) !== Number(first.parentId ?? 0)) {
+    throw badRequest('Folder tidak berada dalam induk yang dipilih');
+  }
+
+  await withTransaction(async (connection) => {
+    for (let index = 0; index < ids.length; index += 1) {
+      await connection.execute('UPDATE folders SET sort_order = ? WHERE id = ?', [index + 1, ids[index]]);
+    }
+  });
+
+  const byId = new Map(rows.map((row) => [row.id, row.name]));
+  await logActivity({
+    type: 'folders_reordered',
+    title: 'Urutan subfolder diperbarui',
+    description: ids.map((id) => byId.get(id)).filter(Boolean).join(' → ').slice(0, 480),
+    actor,
+    meta: {
+      companyId: first.companyId,
+      categoryId: first.categoryId,
+      parentId: first.parentId ?? null,
+      orderedIds: ids,
+    },
+  });
+  emitEvent('archive:updated', {
+    action: 'folders:reordered',
+    categoryId: first.categoryId,
+    folderId: first.parentId ?? null,
+  });
+  return {
+    ok: true,
+    categoryId: first.categoryId,
+    parentId: first.parentId ?? null,
+    orderedIds: ids,
+  };
+}
+

@@ -1,5 +1,5 @@
 import { Server } from 'socket.io';
-import { AUTH_COOKIE, env } from '../config/env.js';
+import { AUTH_COOKIE, corsOrigins } from '../config/env.js';
 
 let io = null;
 let statusProvider = null;
@@ -28,7 +28,7 @@ function parseCookieHeader(header = '') {
 export function initSocket(fastify) {
   io = new Server(fastify.server, {
     path: '/socket.io',
-    cors: { origin: [env.clientOrigin, 'http://localhost:8888', 'http://127.0.0.1:8888'], credentials: true },
+    cors: { origin: corsOrigins, credentials: true },
     serveClient: false,
   });
 

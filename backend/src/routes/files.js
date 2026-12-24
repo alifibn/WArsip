@@ -359,6 +359,53 @@ export default async function fileRoutes(fastify) {
     return { file };
   });
 
+  // PUT /api/files/:id/move — pindahkan file ke folder/subfolder tujuan (drag & drop /arsip)
+  // Payload: { target_folder_id } (atau null + target_category_id untuk root kategori)
+  fastify.put('/:id/move', async (request) => {
+    const id = parseId(request.params.id);
+    const body = request.body || {};
+    const index = await loadDirectoryIndex();
+
+    let categoryId = null;
+    let folderId = null;
+    let targetCompanyId = null;
+
+    if (
+      body.target_folder_id !== undefined &&
+      body.target_folder_id !== null &&
+      body.target_folder_id !== ''
+    ) {
+      const folder = index.getFolder(toInt(body.target_folder_id, { min: 1, label: 'Folder tujuan' }));
+      categoryId = folder.categoryId;
+      folderId = folder.id;
+      targetCompanyId = folder.companyId;
+    } else if (
+      body.target_category_id !== undefined &&
+      body.target_category_id !== null &&
+      body.target_category_id !== ''
+    ) {
+      const category = index.getCategory(toInt(body.target_category_id, { min: 1, label: 'Kategori tujuan' }));
+      categoryId = category.id;
+      targetCompanyId = category.companyId;
+    } else {
+      throw badRequest('Folder tujuan wajib dipilih');
+    }
+
+    if (
+      body.target_company_id !== undefined &&
+      body.target_company_id !== null &&
+      body.target_company_id !== ''
+    ) {
+      const companyId = toInt(body.target_company_id, { min: 1, label: 'Perusahaan tujuan' });
+      if (Number(companyId) !== Number(targetCompanyId)) {
+        throw badRequest('Folder tujuan tidak berada di perusahaan yang dipilih');
+      }
+    }
+
+    const file = await moveFile({ id, categoryId, folderId, actor: 'admin' });
+    return { file };
+  });
+
   // DELETE /api/files/:id
   fastify.delete('/:id', async (request) => {
     const id = parseId(request.params.id);

@@ -430,6 +430,120 @@ export async function ensureWhatsAppSchema({ migrate = true, log = () => {} } = 
   };
 }
 
+/* ------------------------------------------------------------------ */
+/* Skema arsip: urutan kustom (sort_order) + hirarki folder rekursif    */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Pastikan kolom `sort_order` (companies, categories, folders),
+ * `folders.company_id`, dan `categories.parent_id` tersedia.
+ * 100% aditif — tidak pernah menghapus data arsip yang ada.
+ *
+ * `sort_order` awal hanya diisi saat kolom baru saja dibuat (mengikuti
+ * urutan abjad seperti tampilan sebelumnya) sehingga urutan pilihan
+ * pengguna pada startup berikutnya tidak pernah ditimpa.
+ */
+export async function ensureArchiveSchema({ log = () => {} } = {}) {
+  const addedColumns = [];
+  const definitions = {
+    companies: [['sort_order', 'INT NOT NULL DEFAULT 0']],
+    categories: [
+      ['sort_order', 'INT NOT NULL DEFAULT 0'],
+      ['parent_id', 'INT UNSIGNED NULL'],
+    ],
+    folders: [
+      ['sort_order', 'INT NOT NULL DEFAULT 0'],
+      ['company_id', 'INT UNSIGNED NULL'],
+    ],
+  };
+
+  const freshSortOrder = new Set();
+  for (const [table, columns] of Object.entries(definitions)) {
+    if (!(await tableExists(table))) continue;
+    const existing = await columnNames(table);
+    for (const [name, definition] of columns) {
+      if (existing.has(name)) continue;
+      await pool.query(`ALTER TABLE \`${table}\` ADD COLUMN \`${name}\` ${definition}`);
+      addedColumns.push(`${table}.${name}`);
+      if (name === 'sort_order') freshSortOrder.add(table);
+    }
+  }
+
+  // Lengkapi folders.company_id dari kategori induknya (denormalisasi untuk query cepat).
+  if (addedColumns.includes('folders.company_id')) {
+    await pool.query(
+      `UPDATE folders f JOIN categories c ON c.id = f.category_id
+          SET f.company_id = c.company_id
+        WHERE f.company_id IS NULL`,
+    );
+    const [nullRow] = await query('SELECT COUNT(*) AS total FROM folders WHERE company_id IS NULL');
+    if (Number(nullRow?.total || 0) === 0) {
+      await pool.query('ALTER TABLE folders MODIFY COLUMN company_id INT UNSIGNED NOT NULL');
+    }
+  }
+
+  // Indeks pendukung pengurutan & hirarki.
+  const indexDefinitions = {
+    companies: [['idx_companies_sort', 'KEY idx_companies_sort (sort_order, id)']],
+    categories: [
+      ['idx_categories_sort', 'KEY idx_categories_sort (company_id, sort_order, id)'],
+      ['idx_categories_parent', 'KEY idx_categories_parent (parent_id)'],
+    ],
+    folders: [
+      ['idx_folders_sort', 'KEY idx_folders_sort (category_id, parent_id, sort_order, id)'],
+      ['idx_folders_company', 'KEY idx_folders_company (company_id)'],
+    ],
+  };
+  const addedIndexes = [];
+  for (const [table, definitionsList] of Object.entries(indexDefinitions)) {
+    if (!(await tableExists(table))) continue;
+    addedIndexes.push(...(await addMissingIndexes(table, definitionsList)));
+  }
+
+  // FK self-reference categories.parent_id (idempoten; dilewati bila sudah ada).
+  if (addedColumns.includes('categories.parent_id')) {
+    try {
+      await pool.query(
+        `ALTER TABLE categories ADD CONSTRAINT fk_categories_parent
+           FOREIGN KEY (parent_id) REFERENCES categories (id) ON DELETE CASCADE`,
+      );
+    } catch (error) {
+      log(`Constraint fk_categories_parent dilewati: ${error.message}`);
+    }
+  }
+
+  // Urutan awal mengikuti abjad — hanya dijalankan sekali saat kolom belum ada.
+  if (freshSortOrder.has('companies')) {
+    await pool.query(
+      `UPDATE companies c
+         JOIN (SELECT id, ROW_NUMBER() OVER (ORDER BY name ASC, id ASC) AS rn FROM companies) t
+           ON t.id = c.id
+          SET c.sort_order = t.rn`,
+    );
+  }
+  if (freshSortOrder.has('categories')) {
+    await pool.query(
+      `UPDATE categories c
+         JOIN (SELECT id, ROW_NUMBER() OVER (PARTITION BY company_id ORDER BY name ASC, id ASC) AS rn FROM categories) t
+           ON t.id = c.id
+          SET c.sort_order = t.rn`,
+    );
+  }
+  if (freshSortOrder.has('folders')) {
+    await pool.query(
+      `UPDATE folders f
+         JOIN (SELECT id,
+                      ROW_NUMBER() OVER (PARTITION BY category_id, COALESCE(parent_id, 0) ORDER BY name ASC, id ASC) AS rn
+                 FROM folders) t
+           ON t.id = f.id
+          SET f.sort_order = t.rn`,
+    );
+  }
+
+  if (addedColumns.length) log(`Skema arsip diperbarui: kolom [${addedColumns.join(', ')}]`);
+  return { ok: true, addedColumns, addedIndexes };
+}
+
 const isDirectRun = process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url;
 
 if (isDirectRun) {
@@ -442,11 +556,16 @@ if (isDirectRun) {
         `  Migrasi lama : ${result.migrated.chats} chat, ${result.migrated.messages} pesan (tanpa menghapus data lama)`,
       );
       console.log(`  Total riwayat: ${result.totals.chats} chat, ${result.totals.messages} pesan\n`);
+
+      const archive = await ensureArchiveSchema({ log: (message) => console.log(`  ${message}`) });
+      console.log('\n  Migrasi skema arsip selesai.\n');
+      console.log(`  Kolom baru   : ${archive.addedColumns.length ? archive.addedColumns.join(', ') : '-'}`);
+      console.log(`  Indeks baru  : ${archive.addedIndexes.length ? archive.addedIndexes.join(', ') : '-'}\n`);
       await pool.end();
       process.exit(0);
     })
     .catch(async (error) => {
-      console.error('\n  Migrasi skema WhatsApp gagal:', error);
+      console.error('\n  Migrasi skema gagal:', error);
       try {
         await pool.end();
       } catch {

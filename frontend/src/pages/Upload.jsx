@@ -403,7 +403,7 @@ export default function UploadPage() {
                   <option value="">Root kategori</option>
                   {foldersInCategory.map((folder) => (
                     <option key={folder.id} value={folder.id}>
-                      {folder.path}
+                      {`${'\u00A0\u00A0\u00A0'.repeat(Math.max(0, (Number(folder.depth) || 1) - 1))}${folder.path}`}
                     </option>
                   ))}
                 </Select>

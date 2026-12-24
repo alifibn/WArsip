@@ -5,8 +5,11 @@ import tailwindcss from '@tailwindcss/vite';
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '');
   const target = env.VITE_PROXY_TARGET || 'http://127.0.0.1:3333';
+  // Base path publik. Default '/' (lokal), produksi '/app/warsip/'.
+  const base = env.VITE_BASE_PATH || '/';
 
   return {
+    base,
     plugins: [react(), tailwindcss()],
     server: {
       port: 8888,

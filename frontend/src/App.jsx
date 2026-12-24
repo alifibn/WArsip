@@ -20,8 +20,11 @@ const UploadPage = lazy(() => import('./pages/Upload.jsx'));
 const SettingsPage = lazy(() => import('./pages/Settings.jsx'));
 
 export default function App() {
+  // Basename mengikuti `base` Vite → produksi '/app/warsip', lokal '/'.
+  const basename = (import.meta.env.BASE_URL || '/').replace(/\/+$/, '') || '/';
+
   return (
-    <BrowserRouter>
+    <BrowserRouter basename={basename}>
       <ThemeProvider>
         <ToastProvider>
           <AuthProvider>

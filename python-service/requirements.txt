@@ -1,6 +1,14 @@
-fastapi>=0.168.0
-uvicorn>=0.35.0
-python-dotenv>=1.1.0
+# ============================================================
+#  WArsip — Python microservice (FastAPI)
+#  Marker `python_version` menjaga kompatibilitas:
+#   - Server produksi Ubuntu 20.04 → Python 3.8 (pymupdf 1.24, pillow 10)
+#   - Mesin lokal (3.9+) → versi terbaru
+# ============================================================
+fastapi>=0.115.0
+uvicorn>=0.33.0
+python-dotenv>=1.0.1
 python-multipart>=0.0.20
-pymupdf>=1.26.0
-pillow>=11.0.0
+pymupdf>=1.24.11 ; python_version < "3.9"
+pymupdf>=1.26.0 ; python_version >= "3.9"
+pillow>=10.4.0 ; python_version < "3.9"
+pillow>=11.0.0 ; python_version >= "3.9"

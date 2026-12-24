@@ -33,6 +33,15 @@ import { API_BASE, api, apiError } from '../lib/api';
 import { formatBytes, formatDate, formatNumber } from '../lib/format';
 import { useApiQuery } from '../lib/useApi';
 import { useDirectory } from '../lib/useDirectory';
+import {
+  applyStoredOrder,
+  readExpandedKeys,
+  readTreeOrder,
+  updateOrderPreference,
+  writeExpandedKeys,
+  writeTreeOrder,
+} from '../lib/treePreferences';
+import { moveFileBetweenNodes, reorderBranchSiblings } from '../lib/treeOps';
 
 const TYPE_LABEL = { company: 'Perusahaan', category: 'Kategori', folder: 'Folder', file: 'File' };
 
@@ -59,17 +68,21 @@ export default function ArchivePage() {
   const treeQuery = useApiQuery(companyFilter ? `/tree?companyId=${companyFilter}` : '/tree');
   useLiveRefresh(['archive:updated'], treeQuery.refresh);
 
-  const tree = treeQuery.data;
+  // Urutan kustom (drag & drop) — di-overlay di atas data backend, fallback localStorage.
+  const [orderPrefs, setOrderPrefs] = useState(() => readTreeOrder());
+  const rawTree = treeQuery.data;
+  const tree = useMemo(() => applyStoredOrder(rawTree, orderPrefs), [rawTree, orderPrefs]);
   const companies = tree?.companies ?? [];
   const totals = tree?.totals;
 
   const fileDialogs = useFileDialogs({ onChanged: () => treeQuery.refresh({ silent: true }) });
 
   const [search, setSearch] = useState('');
-  const [expanded, setExpanded] = useState(new Set());
+  // Status collapse/expand dipulihkan dari localStorage (`warsip_arsip_tree_expanded_v1`).
+  const [expanded, setExpanded] = useState(() => readExpandedKeys() || new Set());
+  const expandedRestoredRef = useRef(false);
   const [selectedKey, setSelectedKey] = useState(null);
   const [fileDetail, setFileDetail] = useState(null);
-  const initializedRef = useRef(false);
 
   const [companyDialogOpen, setCompanyDialogOpen] = useState(false);
   const [companyForm, setCompanyForm] = useState({ name: '', shortName: '', description: '' });
@@ -121,10 +134,16 @@ export default function ArchivePage() {
     return map;
   }, [companies]);
 
+  // Pengguna baru (belum ada preferensi di localStorage): default buka semua perusahaan.
+  // Pengguna lama: status collapse/expand persis seperti terakhir dipilih.
   useEffect(() => {
-    if (initializedRef.current || !companies.length) return;
-    initializedRef.current = true;
-    setExpanded(new Set(companies.map((company) => company.key)));
+    if (expandedRestoredRef.current || !companies.length) return;
+    expandedRestoredRef.current = true;
+    if (!readExpandedKeys()) {
+      const defaults = new Set(companies.map((company) => company.key));
+      setExpanded(defaults);
+      writeExpandedKeys(defaults);
+    }
   }, [companies]);
 
   const selectedNode = selectedKey ? nodeMap.get(selectedKey) : null;
@@ -175,8 +194,79 @@ export default function ArchivePage() {
       const next = new Set(current);
       if (next.has(node.key)) next.delete(node.key);
       else next.add(node.key);
+      writeExpandedKeys(next);
       return next;
     });
+  };
+
+  const commitExpanded = (nextSet) => {
+    setExpanded(nextSet);
+    writeExpandedKeys(nextSet);
+  };
+
+  const addExpandedKeys = (keys) => {
+    setExpanded((current) => {
+      const next = new Set(current);
+      for (const key of keys) if (key) next.add(key);
+      writeExpandedKeys(next);
+      return next;
+    });
+  };
+
+  /** Drag & drop urutan: optimistik di UI + localStorage, lalu sinkron ke MySQL. */
+  const handleReorderSiblings = async ({ groupKey, draggedKey, targetKey, position }) => {
+    if (!tree || search.trim()) return;
+    const result = reorderBranchSiblings(tree, { groupKey, draggedKey, targetKey, position });
+    if (!result) return;
+    const previousPrefs = orderPrefs;
+    const nextPrefs = updateOrderPreference(orderPrefs, groupKey, result.orderedIds);
+    setOrderPrefs(nextPrefs);
+    writeTreeOrder(nextPrefs);
+    const endpoint =
+      groupKey === 'companies'
+        ? '/companies/reorder'
+        : groupKey.startsWith('company:')
+          ? '/categories/reorder'
+          : '/folders/reorder';
+    try {
+      await api.put(endpoint, { orderedIds: result.orderedIds });
+    } catch (error) {
+      setOrderPrefs(previousPrefs);
+      writeTreeOrder(previousPrefs);
+      toast.error('Gagal menyimpan urutan', apiError(error));
+    }
+  };
+
+  /** Drag & drop file ke folder/kategori: optimistic UI, rollback bila backend gagal. */
+  const handleMoveFileTo = async ({ fileKey, targetKey }) => {
+    const current = treeQuery.data;
+    if (!current) return;
+    const result = moveFileBetweenNodes(current, { fileKey, targetKey });
+    if (!result) return;
+    const snapshot = current;
+    treeQuery.setData(result.data);
+    try {
+      await api.put(`/files/${result.file.id}/move`, {
+        target_folder_id: result.targetNode.type === 'folder' ? result.targetNode.id : null,
+        target_category_id: result.targetNode.type === 'category' ? result.targetNode.id : undefined,
+      });
+      toast.success('File dipindahkan', `File berhasil dipindahkan ke ${result.targetNode.name}`);
+      treeQuery.refresh({ silent: true });
+    } catch (error) {
+      treeQuery.setData(snapshot);
+      toast.error('Gagal memindahkan file', apiError(error));
+    }
+  };
+
+  /** Klik 2x file di tree → buka modal preview tanpa meninggalkan halaman. */
+  const handleOpenFile = async (node) => {
+    setSelectedKey(node.key);
+    try {
+      const { data } = await api.get(`/files/${node.id}`);
+      fileDialogs.openPreview(data.file);
+    } catch (error) {
+      toast.error('Gagal membuka pratinjau', apiError(error));
+    }
   };
 
   const openCreateCompany = () => {
@@ -271,7 +361,7 @@ export default function ArchivePage() {
         description: companyForm.description.trim() || null,
       });
       refreshAll();
-      setExpanded((current) => new Set(current).add(`company:${data.company.id}`));
+      addExpandedKeys([`company:${data.company.id}`]);
       setSelectedKey(`company:${data.company.id}`);
       setCompanyDialogOpen(false);
       toast.success('Perusahaan dibuat', data.company.path);
@@ -300,11 +390,7 @@ export default function ArchivePage() {
         description: categoryForm.description.trim() || null,
       });
       refreshAll();
-      setExpanded((current) => {
-        const next = new Set(current);
-        next.add(`company:${categoryForm.companyId}`);
-        return next;
-      });
+      addExpandedKeys([`company:${categoryForm.companyId}`]);
       setSelectedKey(`category:${data.category.id}`);
       setCategoryDialogOpen(false);
       toast.success('Kategori dibuat', data.category.path);
@@ -329,12 +415,7 @@ export default function ArchivePage() {
         name: folderName.trim(),
       });
       refreshAll();
-      setExpanded((current) => {
-        const next = new Set(current);
-        if (folderTarget.parentKey) next.add(folderTarget.parentKey);
-        else next.add(`category:${folderTarget.categoryId}`);
-        return next;
-      });
+      addExpandedKeys([folderTarget.parentKey || `category:${folderTarget.categoryId}`]);
       setSelectedKey(`folder:${data.folder.id}`);
       setFolderTarget(null);
       toast.success('Folder dibuat', data.folder.path);
@@ -424,7 +505,7 @@ export default function ArchivePage() {
       <PageHeader
         eyebrow="Workspace"
         title="Arsip folder"
-        description="Hierarki perusahaan → kategori → subfolder → file dengan garis penghubung presisi ala perintah tree. Pilih perusahaan di filter untuk mempersempit tampilan."
+        description="Hierarki perusahaan → kategori → subfolder tanpa batas kedalaman dengan garis penghubung presisi ala perintah tree. Seret pegangan ⠿ untuk mengatur urutan, seret file ke folder untuk memindahkan, dan klik 2× file untuk pratinjau."
         actions={
           <>
             <Button variant="secondary" size="sm" icon={Building2} onClick={openCreateCompany}>
@@ -498,10 +579,10 @@ export default function ArchivePage() {
               ) : null}
             </div>
             <div className="flex flex-wrap items-center gap-1.5">
-              <Button variant="secondary" size="sm" icon={ChevronsDown} onClick={() => setExpanded(new Set(branchKeys))}>
+              <Button variant="secondary" size="sm" icon={ChevronsDown} onClick={() => commitExpanded(new Set(branchKeys))}>
                 Perluas
               </Button>
-              <Button variant="secondary" size="sm" icon={ChevronsUp} onClick={() => setExpanded(new Set())}>
+              <Button variant="secondary" size="sm" icon={ChevronsUp} onClick={() => commitExpanded(new Set())}>
                 Ciutkan
               </Button>
             </div>
@@ -549,13 +630,18 @@ export default function ArchivePage() {
                 selectedKey={selectedKey}
                 onSelect={(node) => setSelectedKey(node.key)}
                 onAction={handleNodeAction}
+                onOpenFile={handleOpenFile}
+                onReorderSiblings={handleReorderSiblings}
+                onMoveFile={handleMoveFileTo}
                 searchActive={Boolean(search.trim())}
               />
             )}
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line px-4 py-2.5">
-            <span className="font-tree text-[9px] text-faint">├── cabang&nbsp;&nbsp;└── akhir&nbsp;&nbsp;│ garis</span>
+            <span className="font-tree text-[9px] text-faint">
+              ├── cabang&nbsp;&nbsp;└── akhir&nbsp;&nbsp;│ garis&nbsp;&nbsp;⠿ seret untuk urutan&nbsp;&nbsp;·&nbsp;&nbsp;klik 2× file untuk pratinjau
+            </span>
             <span className="text-[9px] text-faint">
               {search ? `${filteredCompanies.length} perusahaan cocok · ` : ''}
               {formatNumber(totals?.files ?? 0)} file · {formatBytes(totals?.sizeBytes ?? 0)}

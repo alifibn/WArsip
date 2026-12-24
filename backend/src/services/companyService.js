@@ -1,8 +1,9 @@
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
-import { execute, query, queryOne } from '../db/pool.js';
+import { execute, query, queryOne, withTransaction } from '../db/pool.js';
 import { emitEvent } from '../realtime/socket.js';
 import { badRequest, conflict, notFound } from '../utils/errors.js';
+import { normalizeOrderPayload } from '../utils/order.js';
 import { sanitizeName, storagePath, thumbnailPath } from '../utils/paths.js';
 import { toSlug, uniqueSlug } from '../utils/slug.js';
 import { serializeDate } from '../utils/validate.js';
@@ -22,13 +23,14 @@ function serializeCompany(row) {
     shortName: row.short_name ?? null,
     description: row.description ?? null,
     isActive: Boolean(row.is_active),
+    sortOrder: Number(row.sort_order ?? 0),
     createdAt: serializeDate(row.created_at),
   };
 }
 
 export async function listCompanies() {
   const [rows, categoryAgg, folderAgg, fileAgg] = await Promise.all([
-    query('SELECT * FROM companies ORDER BY name ASC'),
+    query('SELECT * FROM companies ORDER BY sort_order ASC, id ASC'),
     query('SELECT company_id, COUNT(*) AS count FROM categories GROUP BY company_id'),
     query(
       `SELECT c.company_id, COUNT(*) AS count
@@ -96,8 +98,9 @@ export async function createCompany({
   const cleanShort = shortName ? String(shortName).trim().slice(0, 40) || null : null;
   const cleanDescription = description ? String(description).trim().slice(0, 500) || null : null;
 
-  const columns = ['name', 'slug', 'short_name', 'description'];
-  const values = [cleanName, slug, cleanShort, cleanDescription];
+  const orderRow = await queryOne('SELECT COALESCE(MAX(sort_order), 0) + 1 AS next FROM companies');
+  const columns = ['name', 'slug', 'short_name', 'description', 'sort_order'];
+  const values = [cleanName, slug, cleanShort, cleanDescription, Number(orderRow?.next || 1)];
   if (createdAt) {
     columns.push('created_at', 'updated_at');
     values.push(createdAt, createdAt);
@@ -128,6 +131,35 @@ export async function createCompany({
   }
   if (emit) emitEvent('archive:updated', { action: 'company:created', companyId: company.id });
   return { ...company, path: `/${cleanName}` };
+}
+
+/**
+ * Simpan urutan kustom perusahaan (drag & drop di halaman /arsip).
+ * Menerima `{ orderedIds: [...] }` atau `{ items: [{ id, sort_order }] }`.
+ * Hanya ID yang dikirim yang diubah; urutan lain tidak disentuh.
+ */
+export async function reorderCompanies({ orderedIds, items, actor = 'admin' }) {
+  const ids = normalizeOrderPayload({ orderedIds, items });
+  const placeholders = ids.map(() => '?').join(', ');
+  const rows = await query(`SELECT id, name FROM companies WHERE id IN (${placeholders})`, ids);
+  if (rows.length !== ids.length) throw badRequest('Sebagian perusahaan tidak ditemukan');
+
+  await withTransaction(async (connection) => {
+    for (let index = 0; index < ids.length; index += 1) {
+      await connection.execute('UPDATE companies SET sort_order = ? WHERE id = ?', [index + 1, ids[index]]);
+    }
+  });
+
+  const byId = new Map(rows.map((row) => [row.id, row.name]));
+  await logActivity({
+    type: 'companies_reordered',
+    title: 'Urutan perusahaan diperbarui',
+    description: ids.map((id) => byId.get(id)).filter(Boolean).join(' → ').slice(0, 480),
+    actor,
+    meta: { orderedIds: ids },
+  });
+  emitEvent('archive:updated', { action: 'companies:reordered' });
+  return listCompanies();
 }
 
 export async function updateCompany({ id, name, shortName, description, isActive, actor = 'admin' }) {

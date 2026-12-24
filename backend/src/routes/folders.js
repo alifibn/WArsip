@@ -3,6 +3,7 @@ import {
   deleteFolder,
   loadDirectoryIndex,
   moveFolder,
+  reorderFolders,
   updateFolder,
 } from '../services/folderService.js';
 import { badRequest } from '../utils/errors.js';
@@ -46,6 +47,20 @@ export default async function folderRoutes(fastify) {
     const name = requireString(body.name, { label: 'Nama folder', maxLength: 80 });
     const folder = await createFolder({ categoryId, parentId, name, actor: 'admin' });
     return reply.code(201).send({ folder });
+  });
+
+  // PUT /api/folders/reorder — urutkan saudara (siblings) pada level mana pun
+  fastify.put('/reorder', async (request) => {
+    const body = request.body || {};
+    const categoryId = body.categoryId ? toInt(body.categoryId, { min: 1, label: 'Kategori' }) : null;
+    const parentId = body.parentId ? toInt(body.parentId, { min: 1, label: 'Folder induk' }) : null;
+    return reorderFolders({
+      orderedIds: body.orderedIds,
+      items: body.items,
+      categoryId,
+      parentId,
+      actor: 'admin',
+    });
   });
 
   fastify.patch('/:id', async (request) => {

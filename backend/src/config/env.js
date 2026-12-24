@@ -23,6 +23,16 @@ function bool(name, fallback) {
   return ['1', 'true', 'yes', 'on'].includes(String(raw).toLowerCase());
 }
 
+function list(name, fallback = []) {
+  const raw = process.env[name];
+  if (raw === undefined || raw === '') return fallback;
+  const items = String(raw)
+    .split(',')
+    .map((item) => item.trim())
+    .filter(Boolean);
+  return items.length ? items : fallback;
+}
+
 const isProd = (process.env.NODE_ENV || 'development') === 'production';
 const jwtSecret = process.env.JWT_SECRET || '';
 
@@ -36,6 +46,12 @@ export const env = {
   host: process.env.HOST || '127.0.0.1',
   port: int('PORT', 3333),
   clientOrigin: process.env.CLIENT_ORIGIN || 'http://localhost:8888',
+  // CLIENT_ORIGIN boleh berisi beberapa origin dipisah koma (produksi: apex + www).
+  clientOrigins: list('CLIENT_ORIGIN', ['http://localhost:8888']),
+  // Di belakang Nginx/Cloudflare — wajib agar IP asli & protokol HTTPS terbaca.
+  trustProxy: bool('TRUST_PROXY', isProd),
+  // Base path publik API untuk URL aset yang dikirim ke frontend (mis. '/app/warsip/api').
+  apiBasePath: (process.env.API_BASE_PATH || '/api').replace(/\/+$/, '') || '/api',
 
   // Single admin (tanpa registrasi publik)
   adminUsername: (process.env.ADMIN_USERNAME || 'admin').trim(),
@@ -76,6 +92,9 @@ export const env = {
 export const AUTH_COOKIE = 'warsip_token';
 export const SERVICE_NAME = 'warsip-backend';
 export const SERVICE_VERSION = '1.0.0';
+// Origin yang diizinkan untuk CORS + handshake Socket.IO (produksi maupun dev lokal).
+export const corsOrigins = [...new Set([...env.clientOrigins, 'http://localhost:8888', 'http://127.0.0.1:8888'])];
 export const THUMBNAIL_DIR = '.thumbnails';
 export const INBOX_DIR = '.inbox';
-export const MAX_FOLDER_DEPTH = 12;
+// Kedalaman subfolder rekursif praktis tanpa batas (dibatasi hanya sebagai pengaman).
+export const MAX_FOLDER_DEPTH = 32;

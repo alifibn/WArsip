@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { execute, query, queryOne } from '../db/pool.js';
+import { env } from '../config/env.js';
 import { emitEvent } from '../realtime/socket.js';
 import { badRequest, conflict, notFound } from '../utils/errors.js';
 import { basicMetadata } from '../utils/fileKinds.js';
@@ -67,9 +68,9 @@ export function serializeFile(row, index = null) {
     displayPath: `${folderPath}/${row.display_name}`,
     relativePath: row.relative_path,
     hasThumbnail,
-    thumbnailUrl: hasThumbnail ? `/api/files/${row.id}/thumbnail` : null,
-    previewUrl: `/api/files/${row.id}/preview`,
-    downloadUrl: `/api/files/${row.id}/download`,
+    thumbnailUrl: hasThumbnail ? `${env.apiBasePath}/files/${row.id}/thumbnail` : null,
+    previewUrl: `${env.apiBasePath}/files/${row.id}/preview`,
+    downloadUrl: `${env.apiBasePath}/files/${row.id}/download`,
     createdAt: serializeDate(row.created_at),
     updatedAt: serializeDate(row.updated_at),
   };

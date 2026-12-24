@@ -1,248 +1,168 @@
-import {
-  Building2,
-  ChevronRight,
-  Download,
-  Eye,
-  Folder,
-  FolderInput,
-  FolderOpen,
-  FolderPlus,
-  Pencil,
-  Trash2,
-} from 'lucide-react';
-import { API_BASE } from '../../lib/api';
-import { formatBytes } from '../../lib/format';
-import { cn } from '../../lib/cn';
-import { FileTypeBadge } from '../ui/FileIcon';
+import { useCallback, useState } from 'react';
+import { FolderTreeNode } from './FolderTreeNode';
 
-function ActionButton({ icon: Icon, label, onClick, href, danger = false }) {
-  const className = cn(
-    'flex h-6 w-6 items-center justify-center rounded text-faint transition-colors hover:bg-surface hover:text-ink',
-    danger && 'hover:text-danger',
-  );
-  if (href) {
-    return (
-      <a href={href} title={label} aria-label={label} className={className} onClick={(event) => event.stopPropagation()}>
-        <Icon size={12} />
-      </a>
-    );
-  }
-  return (
-    <button
-      type="button"
-      title={label}
-      aria-label={label}
-      onClick={(event) => {
-        event.stopPropagation();
-        onClick?.();
-      }}
-      className={className}
-    >
-      <Icon size={12} />
-    </button>
-  );
-}
+/**
+ * Pohon arsip interaktif:
+ *  - render rekursif lewat `FolderTreeNode` (kedalaman tanpa batas)
+ *  - drag & drop urutan sesama saudara (perusahaan / kategori / subfolder)
+ *  - drag & drop file ke folder/subfolder untuk memindahkan file
+ *
+ * Aturan aman drag & drop:
+ *  - node cabang hanya bisa ditukar posisinya dengan saudara satu level
+ *    (`groupKey` sama + tipe node sama) — subfolder tidak bisa terlempar
+ *    ke induk/level lain.
+ *  - file hanya bisa dijatuhkan ke node cabang (folder/kategori) yang bukan
+ *    lokasi asalnya saat ini.
+ */
+export function TreeView({
+  companies = [],
+  expanded,
+  onToggle,
+  selectedKey,
+  onSelect,
+  onAction,
+  onOpenFile,
+  onReorderSiblings,
+  onMoveFile,
+  searchActive = false,
+}) {
+  const [drag, setDrag] = useState(null);
+  const [dropHint, setDropHint] = useState(null);
 
-function NodeActions({ node, onAction }) {
-  if (node.type === 'company') {
-    return (
-      <>
-        <ActionButton icon={FolderPlus} label="Kategori baru" onClick={() => onAction(node, 'newCategory')} />
-        <ActionButton icon={Pencil} label="Ganti nama perusahaan" onClick={() => onAction(node, 'rename')} />
-        <ActionButton icon={Trash2} label="Hapus perusahaan" danger onClick={() => onAction(node, 'delete')} />
-      </>
-    );
-  }
-  if (node.type === 'category') {
-    return (
-      <>
-        <ActionButton icon={FolderPlus} label="Folder baru" onClick={() => onAction(node, 'newFolder')} />
-        <ActionButton icon={Pencil} label="Ganti nama kategori" onClick={() => onAction(node, 'rename')} />
-        <ActionButton icon={Trash2} label="Hapus kategori" danger onClick={() => onAction(node, 'delete')} />
-      </>
-    );
-  }
-  if (node.type === 'folder') {
-    return (
-      <>
-        <ActionButton icon={FolderPlus} label="Subfolder baru" onClick={() => onAction(node, 'newFolder')} />
-        <ActionButton icon={Pencil} label="Ganti nama folder" onClick={() => onAction(node, 'rename')} />
-        <ActionButton icon={FolderInput} label="Pindahkan folder" onClick={() => onAction(node, 'move')} />
-        <ActionButton icon={Trash2} label="Hapus folder" danger onClick={() => onAction(node, 'delete')} />
-      </>
-    );
-  }
-  return (
-    <>
-      <ActionButton icon={Eye} label="Preview" onClick={() => onAction(node, 'preview')} />
-      <ActionButton icon={Download} label="Unduh" href={`${API_BASE}/files/${node.id}/download`} />
-      <ActionButton icon={Pencil} label="Ganti nama file" onClick={() => onAction(node, 'rename')} />
-      <ActionButton icon={FolderInput} label="Pindahkan file" onClick={() => onAction(node, 'move')} />
-      <ActionButton icon={Trash2} label="Hapus file" danger onClick={() => onAction(node, 'delete')} />
-    </>
-  );
-}
+  const endDrag = useCallback(() => {
+    setDrag(null);
+    setDropHint(null);
+  }, []);
 
-function TreeRow({ node, guides, isLast, expanded, onToggle, selectedKey, onSelect, onAction, searchActive }) {
-  const isFolder = node.type !== 'file';
-  const open = isFolder && (expanded.has(node.key) || searchActive);
-  const childFolders = node.children || [];
-  const files = node.files || [];
-  const hasChildren = childFolders.length > 0 || files.length > 0;
-  const isCompany = node.type === 'company';
-  const isCategory = node.type === 'category';
-
-  return (
-    <>
-      <div
-        role="button"
-        tabIndex={0}
-        onClick={() => onSelect(node)}
-        onKeyDown={(event) => {
-          if (event.key === 'Enter' || event.key === ' ') {
-            event.preventDefault();
-            onSelect(node);
+  const startBranchDrag = useCallback(
+    (event, node, groupKey) => {
+      if (searchActive) {
+        event.preventDefault();
+        return;
+      }
+      event.stopPropagation();
+      setDrag({ kind: 'branch', node, groupKey });
+      if (event.dataTransfer) {
+        event.dataTransfer.effectAllowed = 'move';
+        try {
+          event.dataTransfer.setData('text/plain', node.key);
+        } catch {
+          /* beberapa browser menolak setData pada dragstart sintetis */
+        }
+        const row = event.currentTarget?.closest?.('[data-tree-row]');
+        if (row && typeof event.dataTransfer.setDragImage === 'function') {
+          try {
+            event.dataTransfer.setDragImage(row, 16, 18);
+          } catch {
+            /* drag image opsional — abaikan bila browser menolak */
           }
-        }}
-        className={cn(
-          'group flex h-[36px] cursor-pointer items-center rounded-md pr-2 transition-colors',
-          selectedKey === node.key ? 'bg-accent-soft/80' : 'hover:bg-surface-muted/60',
-        )}
-      >
-        {guides.map((guideLast, index) => (
-          <span key={index} className="font-tree shrink-0 whitespace-pre text-[13px] leading-[36px] text-tree">
-            {guideLast ? '   ' : '│  '}
-          </span>
-        ))}
-        <span className="font-tree shrink-0 whitespace-pre text-[13px] leading-[36px] text-tree">
-          {isLast ? '└── ' : '├── '}
-        </span>
-
-        {isFolder ? (
-          <button
-            type="button"
-            onClick={(event) => {
-              event.stopPropagation();
-              onToggle(node);
-            }}
-            className={cn(
-              'flex h-6 w-6 shrink-0 items-center justify-center rounded text-faint transition-colors hover:text-ink',
-              !hasChildren && 'pointer-events-none opacity-0',
-            )}
-            aria-label={open ? 'Ciutkan cabang' : 'Perluas cabang'}
-          >
-            <ChevronRight size={13} className={cn('transition-transform duration-150', open && 'rotate-90')} />
-          </button>
-        ) : (
-          <span className="w-6 shrink-0" />
-        )}
-
-        {isFolder ? (
-          <span
-            className={cn(
-              'mr-2 flex h-6 w-6 shrink-0 items-center justify-center rounded-md border',
-              isCompany
-                ? 'border-accent/25 bg-accent-gradient text-accent-ink'
-                : isCategory
-                  ? 'border-accent/20 bg-accent-soft text-accent'
-                  : 'border-line bg-surface-muted text-accent',
-            )}
-          >
-            {isCompany ? (
-              <Building2 size={13} />
-            ) : open ? (
-              <FolderOpen size={13} />
-            ) : (
-              <Folder size={13} />
-            )}
-          </span>
-        ) : (
-          <FileTypeBadge extension={node.extension} kind={node.kind} size="sm" className="mr-2 h-6 w-6 rounded-md" />
-        )}
-
-        <span
-          className={cn(
-            'truncate text-[12.5px]',
-            isCompany
-              ? 'font-semibold uppercase tracking-[0.02em] text-ink'
-              : isCategory
-                ? 'font-semibold text-ink'
-                : node.type === 'folder'
-                  ? 'text-ink-soft'
-                  : 'text-muted',
-          )}
-        >
-          {node.name}
-        </span>
-
-        {isFolder ? (
-          <span className="ml-2 shrink-0 rounded-full border border-line bg-surface px-1.5 py-0.5 text-[9px] text-faint">
-            {node.fileCount}
-          </span>
-        ) : null}
-        <span className="ml-2 shrink-0 text-[9px] text-faint">
-          {formatBytes(isFolder ? node.totalSize : node.sizeBytes)}
-        </span>
-
-        <div
-          className="ml-auto flex items-center gap-0.5 pl-2 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100"
-          onClick={(event) => event.stopPropagation()}
-        >
-          <NodeActions node={node} onAction={onAction} />
-        </div>
-      </div>
-
-      {isFolder && open ? (
-        <>
-          {childFolders.map((child, index) => (
-            <TreeRow
-              key={child.key}
-              node={child}
-              guides={[...guides, isLast]}
-              isLast={index === childFolders.length - 1 && files.length === 0}
-              expanded={expanded}
-              onToggle={onToggle}
-              selectedKey={selectedKey}
-              onSelect={onSelect}
-              onAction={onAction}
-              searchActive={searchActive}
-            />
-          ))}
-          {files.map((file, index) => (
-            <TreeRow
-              key={file.key}
-              node={file}
-              guides={[...guides, isLast]}
-              isLast={index === files.length - 1}
-              expanded={expanded}
-              onToggle={onToggle}
-              selectedKey={selectedKey}
-              onSelect={onSelect}
-              onAction={onAction}
-              searchActive={searchActive}
-            />
-          ))}
-        </>
-      ) : null}
-    </>
+        }
+      }
+    },
+    [searchActive],
   );
-}
 
-export function TreeView({ companies = [], expanded, onToggle, selectedKey, onSelect, onAction, searchActive = false }) {
+  const startFileDrag = useCallback((event, node) => {
+    if (event.target?.closest?.('button, a')) {
+      event.preventDefault();
+      return;
+    }
+    setDrag({ kind: 'file', node });
+    if (event.dataTransfer) {
+      event.dataTransfer.effectAllowed = 'move';
+      try {
+        event.dataTransfer.setData('text/plain', node.key);
+      } catch {
+        /* abaikan */
+      }
+    }
+  }, []);
+
+  const canDropFileOn = useCallback((fileNode, targetNode) => {
+    if (!targetNode || targetNode.type === 'file') return false;
+    if (targetNode.type === 'folder') return Number(fileNode.folderId ?? 0) !== Number(targetNode.id);
+    // Kategori = root kategori; abaikan bila file sudah berada di root kategori itu.
+    return !(fileNode.folderId == null && Number(fileNode.categoryId) === Number(targetNode.id));
+  }, []);
+
+  const dragOverNode = useCallback(
+    (event, node, groupKey) => {
+      if (!drag || node.type === 'file' || drag.node.key === node.key) return;
+      if (drag.kind === 'branch') {
+        // Hanya sesama saudara di level yang sama (induk & tipe sama).
+        if (drag.groupKey !== groupKey || drag.node.type !== node.type) return;
+        const rect = event.currentTarget.getBoundingClientRect();
+        const position = event.clientY < rect.top + rect.height / 2 ? 'before' : 'after';
+        event.preventDefault();
+        if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
+        setDropHint((current) =>
+          current && current.key === node.key && current.position === position ? current : { key: node.key, position },
+        );
+        return;
+      }
+      if (!canDropFileOn(drag.node, node)) return;
+      event.preventDefault();
+      if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
+      setDropHint((current) =>
+        current && current.key === node.key && current.position === 'inside'
+          ? current
+          : { key: node.key, position: 'inside' },
+      );
+    },
+    [drag, canDropFileOn],
+  );
+
+  const dragLeaveNode = useCallback((event, node) => {
+    const related = event.relatedTarget;
+    if (related && event.currentTarget.contains(related)) return;
+    setDropHint((current) => (current && current.key === node.key ? null : current));
+  }, []);
+
+  const dropOnNode = useCallback(
+    (event, node, groupKey) => {
+      if (!drag) return;
+      const currentDrag = drag;
+      const rect = event.currentTarget.getBoundingClientRect();
+      const position = event.clientY < rect.top + rect.height / 2 ? 'before' : 'after';
+      event.preventDefault();
+      setDrag(null);
+      setDropHint(null);
+
+      if (currentDrag.kind === 'branch') {
+        if (currentDrag.groupKey !== groupKey || currentDrag.node.type !== node.type) return;
+        onReorderSiblings?.({
+          groupKey,
+          draggedKey: currentDrag.node.key,
+          targetKey: node.key,
+          position,
+        });
+        return;
+      }
+      if (!canDropFileOn(currentDrag.node, node)) return;
+      onMoveFile?.({ fileKey: currentDrag.node.key, targetKey: node.key });
+    },
+    [drag, canDropFileOn, onReorderSiblings, onMoveFile],
+  );
+
+  const dnd = { drag, dropHint, startBranchDrag, startFileDrag, endDrag, dragOverNode, dragLeaveNode, dropOnNode };
+
   return (
     <div className="min-w-max pb-2 pl-1">
       {companies.map((company, index) => (
-        <TreeRow
+        <FolderTreeNode
           key={company.key}
           node={company}
           guides={[]}
           isLast={index === companies.length - 1}
+          groupKey="companies"
           expanded={expanded}
           onToggle={onToggle}
           selectedKey={selectedKey}
           onSelect={onSelect}
           onAction={onAction}
+          onOpenFile={onOpenFile}
           searchActive={searchActive}
+          dnd={dnd}
         />
       ))}
     </div>

@@ -3,6 +3,7 @@ import {
   createCategory,
   deleteCategory,
   loadDirectoryIndex,
+  reorderCategories,
   updateCategory,
 } from '../services/folderService.js';
 import { badRequest } from '../utils/errors.js';
@@ -59,6 +60,19 @@ export default async function categoryRoutes(fastify) {
     const description = optionalString(body.description, { label: 'Deskripsi', maxLength: 255 });
     const category = await createCategory({ companyId, name, description, actor: 'admin' });
     return reply.code(201).send({ category });
+  });
+
+  // PUT /api/categories/reorder — urutkan kategori dalam satu perusahaan
+  fastify.put('/reorder', async (request) => {
+    const body = request.body || {};
+    const companyId = body.companyId ? toInt(body.companyId, { min: 1, label: 'Perusahaan' }) : null;
+    const result = await reorderCategories({
+      companyId,
+      orderedIds: body.orderedIds,
+      items: body.items,
+      actor: 'admin',
+    });
+    return result;
   });
 
   fastify.patch('/:id', async (request) => {

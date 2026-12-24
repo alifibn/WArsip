@@ -18,8 +18,8 @@ Frontend `localhost:8888` · Backend `localhost:3333` · Python service `localho
 - [Konfigurasi `.env`](#konfigurasi-env)
 - [Data Dummy (Seeder)](#data-dummy-seeder)
 - [Struktur Proyek](#struktur-proyek)
+- [Deployment Produksi (Subpath)](#deployment-produksi-subpath)
 - [Catatan Keamanan](#catatan-keamanan)
-- [Dokumentasi Obsidian](#dokumentasi-obsidian)
 
 ---
 
@@ -27,15 +27,19 @@ Frontend `localhost:8888` · Backend `localhost:3333` · Python service `localho
 
 ### 1. Arsip Folder Tree (`tree` / `pwd` style)
 
-Struktur 4 tingkat **Perusahaan → Kategori → Folder → Subfolder → File** dirender dengan garis penghubung presisi (`├──`, `└──`, `│`) menggunakan font monospace khusus garis pohon, lengkap dengan:
+Struktur **Perusahaan → Kategori → Subfolder → File** dengan **subfolder bersarang tanpa batas kedalaman** (self-referencing `parent_id`, mis. `Keuangan → 2026 → Q4 → Desember → Invoice Vendor → Bukti Transfer`) dirender oleh komponen pohon **rekursif** dengan garis penghubung presisi (`├──`, `└──`, `│`) menggunakan font monospace khusus garis pohon, lengkap dengan:
 
 - Level teratas adalah **perusahaan** (mis. `PT. Ayalna Inovasi Group`), dapat di-expand/collapse.
 - Filter / pemilih perusahaan (Company Switcher) di halaman Arsip, Dokumen, dan Media.
 - CRUD perusahaan (tambah, ganti nama, hapus) dari tree maupun halaman Pengaturan.
-- Expand / collapse per cabang, "Perluas semua" & "Ciutkan semua".
-- Jumlah file dan total ukuran pada setiap node (termasuk turunan).
+- **Status collapse / expand otomatis tersimpan di `localStorage`** (`warsip_arsip_tree_expanded_v1`) untuk setiap node — perusahaan, kategori, maupun subfolder di kedalaman berapa pun. Refresh browser atau berpindah halaman lalu kembali ke `/arsip` mempertahankan status persis seperti terakhir dipilih. Tombol **Perluas** / **Ciutkan** juga ikut tersimpan; pengguna baru mendapat default semua perusahaan terbuka.
+- **Drag and Drop urutan kustom**: seret pegangan (`GripVertical`) di sisi kiri node untuk mengatur urutan **Perusahaan**, **Kategori**, maupun **Subfolder** di level mana pun. Node hanya bisa ditukar dengan saudara satu level (induk & tipe sama) sehingga subfolder tidak mungkin terlempar ke level lain; garis penghubung pohon menyesuaikan secara real-time. Urutan disimpan **optimistik** ke `localStorage` lalu disinkronkan ke MySQL lewat kolom `sort_order` (`PUT /api/companies/reorder`, `PUT /api/categories/reorder`, `PUT /api/folders/reorder`) — bila gagal, urutan di-rollback dan toast error ditampilkan.
+- **Drag & Drop file antar folder**: seret node file ke atas folder/subfolder (atau kategori untuk root kategori) untuk memindahkannya. Folder tujuan di-highlight halus dengan label *"Lepas untuk memindahkan"*, file & folder fisik ikut berpindah di `storage/`, jumlah file & ukuran folder langsung terbarui (optimistic UI + rollback saat gagal) melalui `PUT /api/files/:id/move`.
+- **Double-click file → modal preview**: klik 2× pada file di tree membuka modal pratinjau elegan tanpa meninggalkan halaman — gambar (full-resolution `object-contain`), PDF (iframe embed), video/audio (player native), teks/kode/markdown (cuplikan monospace), dan kartu info + tombol **Unduh File** untuk format lain. Header/footer modal menampilkan nama file, path hierarki lengkap, ukuran & ekstensi, tombol unduh, serta tutup dengan `Esc`.
+- Jumlah file dan total ukuran pada setiap node (termasuk turunan, dihitung rekursif).
 - Pencarian instan yang otomatis membuka cabang yang cocok.
-- Aksi cepat di setiap node: buat kategori/subfolder, ganti nama, pindahkan, preview, unduh, hapus.
+- Aksi cepat di **setiap level**: buat kategori / `+ Subfolder` baru, ganti nama, pindahkan folder, preview, unduh, hapus.
+- Pemilih folder hierarkis (modal upload, pindah file, dan buat folder) menampilkan path breadcrumb lengkap `Keuangan / 2026 / Q4 / Desember` dengan indentasi kedalaman.
 - Panel detail node (path, dimensi, jumlah halaman, cuplikan teks, sumber arsip).
 
 ### 2. Integrasi WhatsApp Web via QR Code
@@ -44,7 +48,10 @@ Struktur 4 tingkat **Perusahaan → Kategori → Folder → Subfolder → File**
 - QR Code dibuat di backend (Baileys) dan dikirim ke dashboard sebagai gambar — tidak perlu browser headless.
 - Alur arsip interaktif 3 langkah: kirim file → bot menampilkan daftar **perusahaan** bernomor → balas nomor/nama perusahaan → bot menampilkan kategori & subfolder perusahaan tersebut → balas nomor/jalur folder → bot menanyakan **nama file** → `skip` / `-` / tanpa balasan (timeout) → file disimpan dengan nama asli.
 - Perintah manajemen langsung dari chat: `/newcompany`, `/newcategory`, `/newfolder`, `/folders`, `/companies`.
-- **Pencarian arsip dari chat**: `/cari <nama file> [jenis]` (alias `/search`, `/find`) — contoh `/cari laporan`, `/cari laporan pdf`, `/cari kontrak | docx`, `/cari invoice type:pdf`, `/cari gambar`, `/cari laporan pdf company:ayalna`. Bot membalas daftar bernomor berisi **lokasi hierarki + jenis • ukuran • tanggal**; **balas nomor file (mis. `1`) untuk dikirim ulang ke chat** (berlaku ± 3 menit, `/batal` untuk menutup). Semua pencarian & file terkirim tercatat di riwayat `/whatsapp`.
+- `/newfolder` mendukung **subfolder bertingkat tanpa batas** — `/newfolder Keuangan/2026/Q4/Desember` (atau diawali nama perusahaan) otomatis membuat seluruh rantai induk yang belum ada.
+- `/folders` menampilkan pohon folder **rekursif** rapi dengan garis `├──`, `└──`, `│` di chat.
+- **Pencarian arsip dari chat**: `/cari <nama file> [jenis]` (alias `/search`, `/find`) — contoh `/cari laporan`, `/cari laporan pdf`, `/cari kontrak | docx`, `/cari invoice type:pdf`, `/cari gambar`, `/cari laporan pdf company:ayalna`. Bot membalas daftar bernomor berisi **lokasi hierarki lengkap hingga subfolder terdalam** + jenis • ukuran • tanggal; **balas nomor file (mis. `1`) untuk dikirim ulang ke chat** (berlaku ± 3 menit, `/batal` untuk menutup). Semua pencarian & file terkirim tercatat di riwayat `/whatsapp`.
+- **Riwayat chat permanen di MySQL**: seluruh percakapan & pesan (masuk, media, balasan bot) disimpan di tabel `whatsapp_chats` dan `whatsapp_messages`, sehingga halaman `/whatsapp` selalu identik setelah refresh maupun restart server.
 - Halaman **Chat**: daftar percakapan dengan scroll independen, isi pesan auto-scroll ke pesan terbaru, penanda "Pesan baru ↓" saat membaca riwayat, preview media, dan tombol **Arsipkan** untuk menyalin media dari riwayat chat ke folder arsip mana pun.
 - Sesi login tersimpan di `backend/auth_info/` (gitignored) dan otomatis dipulihkan saat server start.
 
@@ -85,7 +92,9 @@ Struktur 4 tingkat **Perusahaan → Kategori → Folder → Subfolder → File**
 
 ### 8. Hierarki Multi-Perusahaan
 
-- **Perusahaan → Kategori → Subfolder → File** dengan path fisik `storage/{company_slug}/{category_slug}/{subfolder...}/{filename}`.
+- **Perusahaan → Kategori → Subfolder (tanpa batas kedalaman) → File** dengan path fisik `storage/{company_slug}/{category_slug}/{subfolder...}/{filename}`.
+- Setiap node folder menyimpan `company_id` (denormalisasi untuk query cepat), `parent_id` (self-referencing), dan `sort_order` (urutan kustom hasil drag & drop).
+- Path fisik mengikuti seluruh rantai induk: `storage/{company_slug}/{slug_level_1}/{slug_level_2}/.../{filename}`, dengan validasi anti path-traversal di setiap operasi (buat, rename, pindah, upload, unduh, hapus).
 - Seeder menyiapkan 2 perusahaan default: **PT. Ayalna Inovasi Group** dan **PT. Ayalna Inovasi Development**.
 - Path tampilan & pesan bot memakai nama asli: `/{Perusahaan}/{Kategori}/{Subfolder}/{NamaFile}`.
 
@@ -126,15 +135,15 @@ Backend — localhost:3333
 4. MySQL mencatat metadata (`files`), aktivitas (`activities`), dan riwayat chat WhatsApp (`whatsapp_messages` — pesan masuk **dan** balasan bot).
 5. Socket.IO menyiarkan `archive:updated` / `whatsapp:message` → dashboard dan chat terbarui tanpa refresh.
 
-**Path hierarki tidak disimpan ganda di database.** Path diturunkan dari relasi `companies` + `categories` + `folders (parent_id)` — nama folder fisik memakai `slug` perusahaan & kategori, sedangkan path tampilan memakai nama asli. Rename/move cukup memperbarui nama/parent dan seluruh `relative_path` turunannya.
+**Path hierarki tidak disimpan ganda di database.** Path diturunkan dari relasi `companies` + `categories` + `folders (parent_id)` — nama folder fisik memakai `slug` perusahaan & kategori, sedangkan path tampilan memakai nama asli. Rename/move cukup memperbarui nama/parent dan seluruh `relative_path` turunannya. Setiap level folder bisa bersarang **tanpa batas** (`parent_id` menunjuk dirinya sendiri) dan `GET /api/tree` menyusun pohon JSON rekursif (`children: [...]` + `files`) dari satu query efisien, terurut `sort_order ASC, id ASC` di setiap level.
 
 ### Skema Database
 
 | Tabel | Fungsi |
 |---|---|
-| `companies` | Perusahaan (level teratas arsip): nama, slug folder fisik, nama singkat, deskripsi, status aktif |
-| `categories` | Kategori di bawah perusahaan (`company_id`), dengan `slug` folder fisik; unik per perusahaan |
-| `folders` | Folder & subfolder bertingkat (`parent_id` NULL = root kategori) |
+| `companies` | Perusahaan (level teratas arsip): nama, slug folder fisik, nama singkat, deskripsi, status aktif, `sort_order` |
+| `categories` | Kategori di bawah perusahaan (`company_id`), dengan `slug` folder fisik, `sort_order`, dan `parent_id` (self-reference); unik per perusahaan |
+| `folders` | Folder & subfolder bertingkat **tanpa batas kedalaman** (`parent_id` NULL = root kategori), `company_id` (denormalisasi), `sort_order` untuk urutan antar saudara |
 | `files` | Metadata file: uuid, `company_id`, path relatif, MIME, kind, ukuran, checksum, dimensi, halaman, thumbnail, excerpt, `meta` JSON, sumber, pengirim WA |
 | `activities` | Jejak aktivitas untuk feed dashboard |
 | `whatsapp_chats` | Daftar percakapan WhatsApp (jid unik, nomor, nama kontak, `last_message`, `last_message_at`, `unread_count`) |
@@ -154,14 +163,15 @@ Kirim file apa pun (PDF, DOCX, XLSX, PPTX, gambar, video, audio, ZIP) ke nomor b
 |---|---|
 | `/newcompany <Nama Perusahaan>` | Membuat perusahaan baru (database + folder server `storage/{slug}`) |
 | `/newcategory <Perusahaan>/<NamaKategori>` | Membuat kategori baru di bawah perusahaan (mis. `/newcategory PT. Ayalna Inovasi Group/Keuangan`) |
-| `/newfolder <Perusahaan>/<Kategori>/<Subfolder>` | Membuat subfolder bertingkat (mis. `/newfolder PT. Ayalna Inovasi Group/Keuangan/2026/Pajak`) |
+| `/newfolder <Kategori>/<Subfolder>[/<Subfolder>…]` | Membuat subfolder bertingkat tanpa batas; rantai induk yang belum ada dibuat otomatis (mis. `/newfolder Keuangan/2026/Q4/Desember`) |
+| `/newfolder <Perusahaan>/<Kategori>/<Subfolder>[/…]` | Bentuk lengkap dengan nama perusahaan (mis. `/newfolder PT. Ayalna Inovasi Group/Keuangan/2026/Pajak`) |
 | `/cari <nama file>` | Mencari file arsip berdasarkan potongan nama (mis. `/cari laporan`) |
 | `/cari <nama> <jenis>` | Nama + jenis file (mis. `/cari laporan pdf`, `/cari kontrak \| docx`, `/cari invoice type:pdf`, `/cari desain ext:png`) |
 | `/cari <jenis>` | Jenis file saja (mis. `/cari pdf`, `/cari gambar`) |
 | `/cari ... company:<nama>` | Mempersempit hasil ke perusahaan tertentu (mis. `/cari laporan pdf company:ayalna`) |
 | `/search`, `/find` | Alias perintah `/cari` |
 | `/batal` | Menutup hasil pencarian / membatalkan sesi arsip yang sedang berjalan |
-| `/folders` | Menampilkan struktur pohon lengkap mulai dari level perusahaan → kategori → subfolder |
+| `/folders` | Menampilkan struktur pohon rekursif lengkap mulai dari level perusahaan → kategori → subfolder (garis `├──`, `└──`, `│`) |
 | `/companies` | Menampilkan daftar perusahaan bernomor |
 | `/help` | Panduan singkat |
 | `/cancel` | Membatalkan sesi arsip yang sedang berjalan (atau balas `batal`) |
@@ -292,6 +302,19 @@ Cek: `curl http://127.0.0.1:3333/api/health`
 
 > `npm run seed` memerlukan microservice Python aktif agar thumbnail & metadata terbentuk. Tanpa Python service, seeder tetap berjalan dengan metadata dasar (tanpa thumbnail).
 
+### Import massal (opsional)
+
+Untuk mendaftarkan banyak file yang **sudah** tersalin ke `storage/{company_slug}/{category_slug}/…` (mis. hasil satu kali `rsync` arsip perusahaan), gunakan manifest JSON + script berikut — idempoten, tidak pernah menghapus data:
+
+```bash
+cd backend
+node src/scripts/importBulkArchive.js --manifest=/path/bulk-import-manifest.json            # catat ke MySQL
+node src/scripts/importBulkArchive.js --manifest=/path/bulk-import-manifest.json --dry-run  # uji tanpa menulis
+# opsi: --concurrency=3  --skip-thumbnails  --max-python-bytes=20971520  --limit=50
+```
+
+Script membuat perusahaan/kategori yang belum ada, memanggil microservice Python untuk metadata + thumbnail, dan melewati file yang sudah tercatat (`inserted=0 skipped=N` saat diulang).
+
 Untuk produksi: `NODE_ENV=production npm start`, dan buat hash password admin:
 
 ```bash
@@ -394,6 +417,7 @@ WArsip/
 │   │   ├── db/seedContent.js    # generator PNG/PDF/DOCX/XLSX/PPTX/ZIP
 │   │   ├── scripts/verifyWhatsAppHistory.js  # uji persistensi & deduplikasi chat (npm run verify:whatsapp)
 │   │   ├── scripts/verifySearchCommand.js    # uji /cari + kirim ulang file + persistensi (npm run verify:search)
+│   │   ├── scripts/importBulkArchive.js      # import massal arsip dari manifest JSON (idempoten, --dry-run)
 │   │   ├── plugins/auth.js      # JWT HttpOnly cookie + authenticate
 │   │   ├── realtime/socket.js   # Socket.IO + autentikasi handshake
 │   │   ├── routes/              # auth, companies, dashboard, categories,
@@ -409,19 +433,21 @@ WArsip/
 │   │   │   ├── pythonService.js      # klien microservice Python
 │   │   │   ├── settingsService.js · activityService.js
 │   │   │   └── whatsapp/        # waManager (Baileys) · botHandler · botText · waStore
-│   │   ├── utils/               # paths (anti path-traversal) · slug · errors · validate
+│   │   ├── utils/               # paths (anti path-traversal) · order (payload reorder) · slug · errors · validate
 │   │   └── server.js            # entrypoint Fastify + Socket.IO + WA init
 │   ├── .env.example
 │   └── package.json
 ├── frontend/                    # React 19 + Vite 8 + Tailwind CSS v4 (JS/JSX)
 │   ├── src/
 │   │   ├── components/
-│   │   │   ├── archive/TreeView.jsx     # tree view perusahaan ├── └── │
-│   │   │   ├── files/                   # preview, rename, move, picker, company switcher
+│   │   │   ├── archive/TreeView.jsx     # pembungkus DnD + pohon arsip interaktif
+│   │   │   ├── archive/FolderTreeNode.jsx  # node pohon REKURSIF (garis ├── └── │, drag handle, preview 2×)
+│   │   │   ├── files/                   # preview, rename, move, picker hierarkis, company switcher
 │   │   │   ├── whatsapp/                # ConnectionPanel, ChatWorkspace, MessageBubble
 │   │   │   ├── dashboard/ · media/ · documents/ · settings/ · ui/ · layout/
 │   │   ├── context/             # Theme · Toast · Auth · Realtime (Socket.IO)
 │   │   ├── lib/                 # api (axios) · format · hooks · navigation
+│   │   │                        # treePreferences (localStorage expand/order) · treeOps (operasi pohon murni)
 │   │   ├── pages/               # Login, Dashboard, WhatsApp, Archive, Documents,
 │   │   │                        # Media, Upload, Settings, NotFound
 │   │   ├── index.css            # token tema Neutral Elegance (@theme) + font Lexend
@@ -435,7 +461,6 @@ WArsip/
 │   ├── requirements.txt
 │   └── .env.example
 ├── database/schema.sql          # skema MySQL lengkap (9 tabel, idempoten tanpa DROP)
-├── docs/obsidian/               # vault dokumentasi (MOC, log, arsitektur, setup)
 ├── storage/                     # (gitignored) arsip fisik + .thumbnails + .inbox
 ├── .gitignore
 ├── LICENSE
@@ -451,13 +476,17 @@ Semua endpoint memerlukan sesi kecuali `GET /api/health` dan `POST /api/auth/log
 | `GET /api/health` | Health check publik |
 | `POST /api/auth/login` · `POST /api/auth/logout` · `GET /api/auth/me` · `PATCH /api/auth/password` | Autentikasi single admin + ganti password |
 | `GET/POST /api/companies` · `GET/PATCH/DELETE /api/companies/:id` | CRUD perusahaan (level teratas arsip) |
+| `PUT /api/companies/reorder` | Simpan urutan kustom perusahaan (`{ orderedIds }` atau `{ items: [{ id, sort_order }] }`) |
 | `GET /api/dashboard?companyId=` | Statistik, grafik 12 bulan, distribusi kategori, file & aktivitas terbaru |
 | `GET/POST /api/categories` · `PATCH/DELETE /api/categories/:id` | CRUD kategori (`companyId` wajib saat membuat; filter `?companyId=`) |
-| `GET/POST /api/folders` · `PATCH/DELETE /api/folders/:id` | CRUD folder + pindah (`targetCategoryId`, `targetParentId`, lintas perusahaan) |
+| `PUT /api/categories/reorder` | Simpan urutan kategori dalam satu perusahaan (wajib satu perusahaan) |
+| `GET/POST /api/folders` · `PATCH/DELETE /api/folders/:id` | CRUD folder + pindah (`targetCategoryId`, `targetParentId`, lintas perusahaan; tolak circular reference) |
+| `PUT /api/folders/reorder` | Simpan urutan saudara (siblings) folder/subfolder di level mana pun (`category_id` + `parent_id` wajib sama) |
 | `GET /api/tree?companyId=` | Pohon perusahaan → kategori → folder → file + agregat ukuran |
 | `GET /api/files` | Daftar file (filter `companyId`, `kind`, `categoryId`, `extension`, `from`, `to`, `search`, `sort`, paginasi) |
 | `GET /api/files/:id` · `/download` · `/preview` · `/thumbnail` · `/text` | Detail, unduh, preview inline (Range), thumbnail, cuplikan teks |
 | `POST /api/files/upload` | Upload multipart (`file`, `companyId`, `categoryId`, `folderId?`, `name?`) |
+| `PUT /api/files/:id/move` | Pindahkan file ke folder/subfolder tujuan (`{ target_folder_id }`, atau `target_folder_id: null` + `target_category_id`) — sinkron disk + MySQL |
 | `PATCH /api/files/:id` · `DELETE /api/files/:id` | Rename / pindah / hapus |
 | `GET /api/activities` | Feed aktivitas |
 | `GET /api/whatsapp/status` · `POST /api/whatsapp/connect` · `POST /api/whatsapp/logout` | Koneksi & QR |
@@ -467,6 +496,59 @@ Semua endpoint memerlukan sesi kecuali `GET /api/health` dan `POST /api/auth/log
 | `GET /api/system/status` | Status MySQL, Python service, storage, WhatsApp, runtime |
 
 **Event Socket.IO:** `whatsapp:status`, `whatsapp:message`, `whatsapp:message:updated`, `archive:updated`, `activity:new`.
+
+---
+
+## Deployment Produksi (Subpath)
+
+WArsip juga berjalan di bawah **subpath** — contoh aktif: **`https://ayalna.cloud/app/warsip`** (backend `127.0.0.1:3333`, python `127.0.0.1:4444`, PM2 `warsip-backend` + `warsip-python`).
+
+1. **Build frontend dengan base subpath** — siapkan `frontend/.env.production` (gitignored, contoh nilai di `frontend/.env.example`) lalu build:
+
+   ```bash
+   cd frontend && npm run build     # base /app/warsip/ , API /app/warsip/api , socket /app/warsip/socket.io
+   ```
+
+   Variabel terkait: `VITE_BASE_PATH` (Vite `base` + `BrowserRouter basename`), `VITE_API_BASE_URL`, `VITE_SOCKET_PATH`, `VITE_SOCKET_URL` (opsional).
+
+2. **Backend `.env` produksi** — selain kredensial MySQL/JWT:
+
+   ```ini
+   NODE_ENV=production
+   CLIENT_ORIGIN=https://ayalna.cloud,https://www.ayalna.cloud
+   TRUST_PROXY=true
+   API_BASE_PATH=/app/warsip/api      # URL thumbnail/preview/download yang dikirim ke frontend
+   COOKIE_SECURE=true
+   ```
+
+3. **Nginx (Cloudflare aktif → origin HTTP/Flexible)** — routing di satu snippet:
+
+   ```nginx
+   location = /            { return 301 https://ayalna.id/; }          # root domain → situs utama
+   location = /app/warsip  { return 301 /app/warsip/; }
+   location /app/warsip/   { alias /var/www/ayalna.cloud/app/warsip/frontend/dist/;
+                             try_files $uri $uri/ /app/warsip/index.html; expires -1; }
+   location /app/warsip/api/ {
+       proxy_pass http://127.0.0.1:3333/api/;   # trailing /api/ wajib
+       proxy_set_header Host $host;
+       proxy_set_header X-Real-IP $remote_addr;
+       proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+       proxy_set_header X-Forwarded-Proto $scheme;
+       proxy_request_buffering off; client_max_body_size 100M;
+   }
+   location /app/warsip/socket.io/ {
+       proxy_pass http://127.0.0.1:3333/socket.io/;
+       proxy_http_version 1.1;
+       proxy_set_header Upgrade $http_upgrade;
+       proxy_set_header Connection "upgrade";
+       proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+       proxy_read_timeout 86400;
+   }
+   ```
+
+4. **PM2**: `warsip-backend` (`node src/server.js`) dan `warsip-python` (`venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 4444 --interpreter venv/bin/python`) lalu `pm2 save`.
+
+> Catatan operasional deployment (path server, kredensial mana yang dipakai, sertifikat Let's Encrypt, troubleshooting) disimpan terpisah di catatan internal operator — tidak dipublikasikan di repositori ini.
 
 ---
 
@@ -481,22 +563,6 @@ Semua endpoint memerlukan sesi kecuali `GET /api/health` dan `POST /api/auth/log
 - **Header keamanan file.** `X-Content-Type-Options: nosniff`, `Content-Disposition` dengan encoding RFC 5987, `Cache-Control` privat untuk file arsip.
 - **Folder sensitif gitignored:** `backend/.env`, `backend/auth_info*` (sesi WhatsApp), `storage/*` (arsip asli), `node_modules`, `.venv`.
 - **Microservice Python** hanya mendengarkan di `127.0.0.1` dan mewajibkan header `X-Service-Key`.
-
----
-
-## Dokumentasi Obsidian
-
-Seluruh keputusan teknis, log milestone, dan panduan operasional tercatat di vault Obsidian:
-
-```
-docs/obsidian/
-├── 00 - WArsip MOC.md
-├── 01 - Log Pengembangan.md
-├── 02 - Arsitektur & Keputusan Teknis.md
-└── 03 - Panduan Setup & Operasional.md
-```
-
-Buka folder `docs/obsidian/` sebagai vault di [Obsidian](https://obsidian.md) untuk melihat graph, backlink, dan checklist progres.
 
 ---
 

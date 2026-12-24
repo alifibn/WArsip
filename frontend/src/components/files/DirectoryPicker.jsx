@@ -58,9 +58,17 @@ export function DirectoryPicker({
     if (!valid) onFolderChange?.('');
   }, [folderId, foldersInCategory, onFolderChange]);
 
-  const relative = (folder) => {
-    const prefix = `/${folder.categoryName}`;
-    return folder.path.includes(prefix) ? folder.path.replace(prefix, '') || '/' : folder.path;
+  /**
+   * Label hierarkis lengkap: `Keuangan / 2026 / Q4 / Desember`
+   * dengan indentasi sesuai kedalaman folder (tanpa nama perusahaan —
+   * perusahaan sudah dipilih di dropdown terpisah).
+   */
+  const folderLabel = (folder) => {
+    const segments = String(folder.path || '').split('/').filter(Boolean);
+    const breadcrumb = segments.length > 1 ? segments.slice(1).join(' / ') : segments.join(' / ');
+    const depth = Math.max(1, Number(folder.depth) || segments.length - 1 || 1);
+    const indent = depth > 1 ? `${'\u00A0\u00A0\u00A0'.repeat(depth - 1)}↳ ` : '';
+    return `${indent}${breadcrumb || folder.name}`;
   };
 
   return (
@@ -115,7 +123,7 @@ export function DirectoryPicker({
         <option value="">{rootLabel}</option>
         {foldersInCategory.map((folder) => (
           <option key={folder.id} value={folder.id}>
-            {relative(folder)}
+            {folderLabel(folder)}
           </option>
         ))}
       </Select>

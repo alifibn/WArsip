@@ -1,4 +1,5 @@
 import { query } from '../db/pool.js';
+import { env } from '../config/env.js';
 import { serializeDate } from '../utils/validate.js';
 import { loadDirectoryIndex } from './folderService.js';
 
@@ -13,7 +14,7 @@ function serializeTreeFile(row) {
     kind: row.kind,
     sizeBytes: Number(row.size_bytes || 0),
     hasThumbnail,
-    thumbnailUrl: hasThumbnail ? `/api/files/${row.id}/thumbnail` : null,
+    thumbnailUrl: hasThumbnail ? `${env.apiBasePath}/files/${row.id}/thumbnail` : null,
     companyId: row.company_id,
     categoryId: row.category_id,
     folderId: row.folder_id ?? null,
@@ -65,12 +66,15 @@ export async function getArchiveTree({ includeFiles = true, companyId = null } =
       id: folder.id,
       companyId: entry.companyId,
       companyName: entry.companyName,
+      companySlug: entry.companySlug,
       categoryId: folder.categoryId,
       categoryName: entry.categoryName,
       parentId: folder.parentId ?? null,
+      sortOrder: Number(folder.sortOrder ?? 0),
       name: folder.name,
       path: entry.path,
       depth: entry.depth,
+      childFolderCount: children.length,
       directFileCount: files.length,
       fileCount,
       totalSize,
@@ -99,6 +103,8 @@ export async function getArchiveTree({ includeFiles = true, companyId = null } =
       companyId: company.id,
       companyName: company.name,
       companySlug: company.slug,
+      parentId: category.parentId ?? null,
+      sortOrder: Number(category.sortOrder ?? 0),
       name: category.name,
       slug: category.slug,
       description: category.description ?? null,
@@ -131,6 +137,7 @@ export async function getArchiveTree({ includeFiles = true, companyId = null } =
         shortName: company.shortName ?? null,
         description: company.description ?? null,
         isActive: Boolean(company.isActive),
+        sortOrder: Number(company.sortOrder ?? 0),
         path: `/${company.name}`,
         categoryCount: categories.length,
         fileCount,

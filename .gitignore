@@ -11,7 +11,7 @@ node_modules/
 .env
 .env.local
 .env.*.local
-.env.production
+.env.*
 !.env.example
 
 # Build output
@@ -31,10 +31,13 @@ pids/
 # Runtime data — arsip asli, sesi WhatsApp, cache
 storage/*
 !storage/.gitkeep
+auth_info*/
 backend/auth_info*/
+.wwebjs_auth*/
 backend/.wwebjs_auth*/
 backend/.wwebjs_cache/
 backend/.sessions/
+uploads/
 
 # Python
 __pycache__/
@@ -56,6 +59,7 @@ Thumbs.db
 *.local
 *.pem
 *.key
+bulk-import-manifest*.json
 
 # Personal Obsidian documentation (local only)
 docs/obsidian/

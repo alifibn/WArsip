@@ -8,8 +8,29 @@ Frontend `localhost:8888` · Backend `localhost:3333` · Python service `localho
 
 ---
 
+## Pembaruan Terbaru
+
+Rilis ini memfokuskan diri pada **kualitas pengelolaan arsip**: hierarki folder tanpa batas kedalaman, interaksi *drag & drop* langsung di pohon arsip, pratinjau file tanpa berpindah halaman, dan pencarian arsip langsung dari chat WhatsApp.
+
+| Fitur | Ringkasan |
+|---|---|
+| **Hierarki Arsip 4 Tingkat & Unlimited Nested Subfolder** | Struktur `Perusahaan → Kategori → Subfolder (rekursif tanpa batas) → File`, divisualisasikan dengan garis penghubung pohon (`├──`, `└──`, `│`). |
+| **Persistensi State Tree Folder** | Status *collapse / expand* tiap perusahaan, kategori, dan subfolder otomatis tersimpan di `localStorage` — bertahan setelah refresh maupun perpindahan halaman. |
+| **Drag & Drop Reordering** | Urutan **Perusahaan**, **Kategori**, dan **Subfolder** diatur bebas dengan menyeret pegangan node; urutan tersimpan ke MySQL (`sort_order`) dengan *optimistic UI* + rollback. |
+| **Drag & Drop Pindah File Antar Subfolder** | Memindahkan file cukup dengan menyeretnya ke folder/subfolder tujuan di dalam tampilan tree `/arsip` — file fisik & metadata ikut berpindah. |
+| **Double-Click Preview File** | Klik 2× pada file di tree `/arsip` membuka modal pratinjau elegan: gambar, PDF, video/audio, teks, maupun kartu unduhan dokumen. |
+| **Pencarian File via WhatsApp Bot** | Perintah `/cari`, `/search`, `/find` mencari file berdasarkan nama dan/atau jenis file, lengkap dengan **kirim ulang file** langsung ke chat. |
+| **Riwayat Chat WhatsApp Persisten** | Seluruh percakapan masuk dan balasan bot tersimpan permanen di MySQL (`whatsapp_chats` & `whatsapp_messages`) dengan *auto-scroll* yang presisi. |
+| **Keamanan & Akun** | Ganti password admin langsung dari halaman **Pengaturan → Keamanan & Akun** (bcrypt, langsung aktif tanpa restart). |
+| **Tipografi Modern** | Google Font **Lexend** untuk seluruh antarmuka dengan tema *Neutral Elegance* — Light & Dark Mode. |
+
+> Rincian teknis setiap fitur di atas diuraikan pada [Fitur Unggulan](#fitur-unggulan).
+
+---
+
 ## Daftar Isi
 
+- [Pembaruan Terbaru](#pembaruan-terbaru)
 - [Fitur Unggulan](#fitur-unggulan)
 - [Arsitektur Sistem](#arsitektur-sistem)
 - [Perintah Bot WhatsApp](#perintah-bot-whatsapp)
@@ -561,7 +582,7 @@ WArsip juga berjalan di bawah **subpath** — contoh aktif: **`https://ayalna.cl
 - **Auth ketat.** JWT HttpOnly cookie (`SameSite=Lax`), rate limit login (15/menit), handshake Socket.IO memverifikasi JWT yang sama.
 - **Upload aman.** Ekstensi dibatasi `[a-z0-9]{1,10}`, nama file disanitasi, batas ukuran `max_file_size_mb` ditegakkan pada stream multipart (HTTP 413), file sementara dihapus bila gagal.
 - **Header keamanan file.** `X-Content-Type-Options: nosniff`, `Content-Disposition` dengan encoding RFC 5987, `Cache-Control` privat untuk file arsip.
-- **Folder sensitif gitignored:** `backend/.env`, `backend/auth_info*` (sesi WhatsApp), `storage/*` (arsip asli), `node_modules`, `.venv`.
+- **Folder sensitif gitignored:** `backend/.env`, `frontend/.env.production`, seluruh variasi `.env.*`, `backend/auth_info*` (sesi WhatsApp), `storage/*` (arsip asli), `node_modules`, `.venv`, serta catatan internal operator yang hanya disimpan lokal.
 - **Microservice Python** hanya mendengarkan di `127.0.0.1` dan mewajibkan header `X-Service-Key`.
 
 ---

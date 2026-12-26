@@ -500,12 +500,12 @@ async function handleConnectionOpen(socket) {
     statusCode: null,
     reconnectAttempt: 0,
   });
-  logger.info({ name: user.name, number: number ? `+${number}` : null }, 'WhatsApp terhubung');
+  logger.info({ name: user.name, number: user.number ? `+${user.number}` : null }, 'WhatsApp terhubung');
 
   await recordActivitySafe({
     type: 'whatsapp_connected',
     title: 'WhatsApp terhubung',
-    description: `${user.name}${number ? ` (+${number})` : ''}`,
+    description: `${user.name}${user.number ? ` (+${user.number})` : ''}`,
     actor: user.name,
   });
 }

@@ -47,6 +47,7 @@ Rilis ini berfokus pada **keamanan multi-pengguna**: pemisahan akses Admin dan U
 - [Struktur Proyek](#struktur-proyek)
 - [Deployment Produksi (Subpath)](#deployment-produksi-subpath)
 - [Catatan Keamanan](#catatan-keamanan)
+- [Berkontribusi (Contributing)](#berkontribusi-contributing)
 
 ---
 
@@ -659,6 +660,25 @@ WArsip juga berjalan di bawah **subpath** — contoh aktif: **`https://ayalna.cl
 - **Header keamanan file.** `X-Content-Type-Options: nosniff`, `Content-Disposition` dengan encoding RFC 5987, `Cache-Control` privat untuk file arsip.
 - **Folder sensitif gitignored:** `backend/.env`, `frontend/.env.production`, seluruh variasi `.env.*`, `backend/auth_info*` (sesi WhatsApp), `storage/*` (arsip asli), `node_modules`, `.venv`, serta catatan internal operator yang hanya disimpan lokal.
 - **Microservice Python** hanya mendengarkan di `127.0.0.1` dan mewajibkan header `X-Service-Key`.
+
+---
+
+## Berkontribusi (Contributing)
+
+WArsip terbuka untuk kolaborasi. Kontribusi dalam bentuk apa pun — laporan bug, usulan
+fitur, perbaikan dokumentasi, maupun Pull Request — sangat kami hargai. Sebelum mulai,
+silakan baca:
+
+- **[`CONTRIBUTING.md`](CONTRIBUTING.md)** — panduan lengkap: setup development lokal
+  (frontend `8888`, backend `3333`, microservice Python `4444`, MySQL), konvensi kode
+  (React Vite plain JS/JSX tanpa TypeScript, font Lexend + Neutral Elegance Light/Dark,
+  Fastify dengan prepared statements & validasi anti path traversal), alur Git
+  (Conventional Commits), serta aturan keamanan wajib sebelum commit.
+- **[`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md)** — standar perilaku komunitas
+  (Contributor Covenant v2.1) dan cara melaporkan pelanggaran.
+
+Template *issue* dan *pull request* sudah tersedia di folder [`.github/`](.github/), dan
+akan muncul otomatis saat Anda membuka issue atau PR baru.
 
 ---
 

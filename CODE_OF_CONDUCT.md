@@ -1,112 +1,139 @@
 # Contributor Covenant Code of Conduct
 
-## Komitmen Kami
+## Our Pledge
 
-Kami — maintainer, kontributor, dan seluruh anggota komunitas **WArsip** — berkomitmen
-untuk membangun lingkungan kolaborasi yang **ramah, inklusif, dan saling menghormati**.
-Kami ingin siapa pun dapat berkontribusi tanpa merasa terintimidasi, terdiskriminasi,
-atau tidak aman, terlepas dari latar belakang, pengalaman teknis, usia, ukuran tubuh,
-kecacatan, etnis, identitas dan ekspresi gender, tingkat pengalaman, kebangsaan,
-penampilan pribadi, ras, agama, atau orientasi seksual.
+We as members, contributors, and leaders pledge to make participation in the **WArsip**
+community a harassment-free experience for everyone, regardless of age, body size,
+visible or invisible disability, ethnicity, sex characteristics, gender identity and
+expression, level of experience, education, socio-economic status, nationality, personal
+appearance, race, caste, color, religion, or sexual identity and orientation.
 
-Kami berkomitmen untuk bertindak dan berinteraksi dengan cara yang mendukung komunitas
-yang terbuka, sehat, dan produktif.
+We pledge to act and interact in ways that contribute to an open, welcoming, diverse,
+inclusive, and healthy community.
 
-## Standar Perilaku
+## Our Standards
 
-### Contoh perilaku yang diharapkan
+Examples of behavior that contributes to a positive environment for our community
+include:
 
-- **Komunikasi konstruktif** — menyampaikan masukan teknis dengan sopan, spesifik, dan
-  berorientasi solusi; menjelaskan alasan di balik saran perubahan.
-- **Empati dan saling menghormati** — menghargai perbedaan pendapat, latar belakang, dan
-  tingkat pengalaman setiap kontributor (termasuk yang baru pertama kali berkontribusi).
-- **Menerima kritik teknis** — menerima *code review* dan koreksi sebagai bagian dari
-  proses belajar bersama, bukan serangan pribadi.
-- **Berkolaborasi secara terbuka** — mengutamakan kepentingan proyek, bersedia
-  berkompromi, dan mengakui kesalahan dengan lapang dada.
-- **Menjaga privasi dan keamanan** — tidak menyebarkan data pribadi, kredensial, `.env`,
-  sesi WhatsApp, atau arsip milik pengguna lain.
+* Demonstrating empathy and kindness toward other people
+* Being respectful of differing opinions, viewpoints, and experiences
+* Giving and gracefully accepting constructive feedback
+* Accepting responsibility and apologizing to those affected by our mistakes, and
+  learning from the experience
+* Focusing on what is best not just for us as individuals, but for the overall community
 
-### Contoh perilaku yang tidak dapat diterima
+Examples of unacceptable behavior include:
 
-- Pelecehan dalam bentuk apa pun — komentar merendahkan, hinaan, atau serangan pribadi,
-  politik, maupun serangan *trolling*.
-- Bahasa kasar, sindiran merendahkan, atau intimidasi secara terbuka maupun tertutup.
-- Menyebarkan data pribadi orang lain tanpa izin (**doxxing**), termasuk nomor telepon,
-  alamat, email, kredensial, atau isi arsip pribadi.
-- Menyertakan kredensial, token, `.env`, sesi autentikasi WhatsApp, atau data internal
-  perusahaan pribadi ke dalam *issue*, *pull request*, maupun *commit* publik.
-- Perhatian atau ajakan seksual yang tidak diinginkan.
-- Perilaku lain yang dapat dianggap tidak pantas dalam lingkungan profesional.
+* The use of sexualized language or imagery, and sexual attention or advances of any kind
+* Trolling, insulting or derogatory comments, and personal or political attacks
+* Public or private harassment
+* Publishing others' private information, such as a physical or email address, without
+  their explicit permission
+* Other conduct which could reasonably be considered inappropriate in a professional
+  setting
 
-## Tanggung Jawab Maintainer
+> **WArsip-specific note:** sharing credentials, `.env` files, WhatsApp authentication
+> sessions (`auth_info*`, `.wwebjs_auth*`), personal phone numbers, or private archive
+> contents in issues, pull requests, or commits is unacceptable under this Code of
+> Conduct. Always use dummy data — for example the number `08123456789`.
 
-Pemilik dan maintainer proyek (`alifibn`) bertanggung jawab untuk:
+## Enforcement Responsibilities
 
-- Menjelaskan dan menegakkan standar perilaku yang tertulis di dokumen ini secara
-  konsisten dan adil.
-- Berwenang **mengedit, menghapus, atau memoderasi** komentar, *issue*, *pull request*,
-  maupun kontribusi lain yang dianggap melanggar Kode Etik — termasuk menutupnya tanpa
-  harus dibahas lebih lanjut.
-- Menghapus atau menolak kontribusi yang memuat data sensitif (kredensial, `.env`, sesi
-  WhatsApp, nomor pribadi, atau arsip milik pengguna).
-- Bereaksi cepat terhadap laporan pelanggaran, menjaga kerahasiaan pelapor, dan
-  menerapkan konsekuensi yang proporsional.
+Community leaders are responsible for clarifying and enforcing our standards of
+acceptable behavior and will take appropriate and fair corrective action in response to
+any behavior that they deem inappropriate, threatening, offensive, or harmful.
 
-## Cakupan
+Community leaders have the right and responsibility to remove, edit, or reject comments,
+commits, code, wiki edits, issues, and other contributions that are not aligned to this
+Code of Conduct, and will communicate reasons for moderation decisions when appropriate.
 
-Kode Etik ini berlaku di **seluruh area proyek WArsip**, termasuk namun tidak terbatas pada:
+## Scope
 
-- *Issue*, *Pull Request*, *code review*, dan diskusi di repositori GitHub
-  [`alifibn/WArsip`](https://github.com/alifibn/WArsip).
-- Komentar dan interaksi pada *commit* maupun dokumentasi proyek.
-- Setiap ruang komunikasi lain yang mewakili proyek WArsip, baik daring maupun luring.
+This Code of Conduct applies within all community spaces — including issues, pull
+requests, code reviews, and discussions in the
+[`alifibn/WArsip`](https://github.com/alifibn/WArsip) repository — and also applies when
+an individual is officially representing the community in public spaces. Examples of
+representing our community include using an official e-mail address, posting via an
+official social media account, or acting as an appointed representative at an online or
+offline event.
 
-Kode Etik ini juga berlaku ketika seseorang mewakili proyek secara resmi di ruang publik.
+## Enforcement
 
-## Penegakan
+Instances of abusive, harassing, or otherwise unacceptable behavior may be reported to
+the project maintainers responsible for enforcement through the repository's official
+GitHub contact:
 
-### Melaporkan pelanggaran
+* Open an issue or Pull Request in [`alifibn/WArsip`](https://github.com/alifibn/WArsip)
+  when the report is **not** sensitive; or
+* Contact the maintainer [`@alifibn`](https://github.com/alifibn) directly via GitHub
+  message when the report contains private or sensitive information — please do not
+  post sensitive details publicly.
 
-Pelanggaran dapat dilaporkan kepada maintainer melalui **kontak resmi repository GitHub**:
+Please include as much detail as possible: **what** happened, **where** (link to the
+issue, PR, or comment), **when**, and **who** was involved. All complaints will be
+reviewed and investigated promptly and fairly. All community leaders are obligated to
+respect the privacy and security of the reporter of any incident.
 
-- Buka *issue* atau *Pull Request* (bila tidak bersifat sensitif), **atau**
-- Hubungi maintainer [`@alifibn`](https://github.com/alifibn) melalui pesan langsung di
-  GitHub (bila laporan memuat informasi pribadi/sensitif, **jangan** tulis di *issue*
-  publik).
+## Enforcement Guidelines
 
-Sertakan sedetail mungkin: **apa** yang terjadi, **di mana** (tautan *issue*/PR/komentar),
-**kapan**, dan **siapa** yang terlibat. Semua laporan akan ditinjau dan ditangani dengan
-**kerahasiaan** yang wajar terhadap pelapor.
+Community leaders will follow these Community Impact Guidelines in determining the
+consequences for any action they deem in violation of this Code of Conduct:
 
-### Tindakan penegakan
+### 1. Correction
 
-Maintainer akan menindaklanjuti setiap laporan sesuai tingkat pelanggaran:
+**Community Impact**: Use of inappropriate language or other behavior deemed
+unprofessional or unwelcome in the community.
 
-1. **Koreksi** — teguran tertulis (privat maupun publik) disertai permintaan maaf dan
-   perbaikan perilaku.
-2. **Peringatan** — peringatan atas pelanggaran berulang, dengan batasan interaksi
-   terhadap pihak yang dirugikan.
-3. **Pembatasan sementara** — larangan sementara untuk berinteraksi atau berkontribusi
-   di ruang proyek.
-4. **Pelarangan permanen** — pelarangan permanen bagi pelanggaran berat (pelecehan,
-   doxxing, penyebaran data sensitif).
+**Consequence**: A private, written warning from community leaders, providing clarity
+around the nature of the violation and an explanation of why the behavior was
+inappropriate. A public apology may be requested.
 
-### Aturan penegakan
+### 2. Warning
 
-- Maintainer berhak, dan diharapkan, menegakkan aturan secara adil untuk semua pihak.
-- Maintainer dapat mengedit, menghapus, atau menolak kontribusi yang melanggar Kode Etik.
-- Keluhan atas tindakan penegakan dapat disampaikan ke maintainer yang sama dan akan
-  ditinjau ulang.
+**Community Impact**: A violation through a single incident or series of actions.
 
-## Atribusi
+**Consequence**: A warning with consequences for continued behavior. No interaction with
+the people involved, including unsolicited interaction with those enforcing the Code of
+Conduct, for a specified period of time. This includes avoiding interactions in community
+spaces as well as external channels like social media. Violating these terms may lead to
+a temporary or permanent ban.
 
-Dokumen ini diadaptasi dari [Contributor Covenant](https://www.contributor-covenant.org),
-versi **2.1**, tersedia di
-<https://www.contributor-covenant.org/version/2/1/code_of_conduct.html>.
+### 3. Temporary Ban
 
-Panduan dampak komunitas diilhami oleh
-[pedoman penegakan Mozilla](https://github.com/mozilla/diversity).
+**Community Impact**: A serious violation of community standards, including sustained
+inappropriate behavior.
 
-Untuk pertanyaan umum tentang kode etik ini, lihat
-[FAQ Contributor Covenant](https://www.contributor-covenant.org/faq).
+**Consequence**: A temporary ban from any sort of interaction or public communication
+with the community for a specified period of time. No public or private interaction with
+the people involved, including unsolicited interaction with those enforcing the Code of
+Conduct, is allowed during this period. Violating these terms may lead to a permanent
+ban.
+
+### 4. Permanent Ban
+
+**Community Impact**: Demonstrating a pattern of violation of community standards,
+including sustained inappropriate behavior, harassment of an individual, or aggression
+toward or disparagement of classes of individuals.
+
+**Consequence**: A permanent ban from any sort of public interaction within the
+community.
+
+## Attribution
+
+This Code of Conduct is adapted from the [Contributor Covenant][homepage], version 2.1,
+available at
+[https://www.contributor-covenant.org/version/2/1/code_of_conduct.html][v2.1].
+
+Community Impact Guidelines were inspired by
+[Mozilla's code of conduct enforcement ladder][Mozilla CoC].
+
+For answers to common questions about this code of conduct, see the FAQ at
+[https://www.contributor-covenant.org/faq][FAQ]. Translations are available at
+[https://www.contributor-covenant.org/translations][translations].
+
+[homepage]: https://www.contributor-covenant.org
+[v2.1]: https://www.contributor-covenant.org/version/2/1/code_of_conduct.html
+[Mozilla CoC]: https://github.com/mozilla/diversity
+[FAQ]: https://www.contributor-covenant.org/faq
+[translations]: https://www.contributor-covenant.org/translations

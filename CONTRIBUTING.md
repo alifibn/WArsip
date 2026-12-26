@@ -1,169 +1,170 @@
-# Panduan Kontribusi WArsip
+# Contributing to WArsip
 
-Terima kasih sudah tertarik untuk berkontribusi pada **WArsip**! 🎉
-WArsip adalah sistem manajemen arsip dokumen & media lokal yang terintegrasi dengan
-WhatsApp Web (scan QR) — dibangun dengan **React (Vite) · Fastify · Baileys · Socket.IO ·
-MySQL · FastAPI**.
+Thank you for your interest in contributing to **WArsip**! 🎉
+WArsip is a local document & media archive management system integrated with WhatsApp Web
+(QR scan) — built with **React (Vite) · Fastify · Baileys · Socket.IO · MySQL · FastAPI**.
 
-Dokumen ini menjelaskan cara menyiapkan lingkungan development, konvensi kode yang
-**wajib diikuti**, alur Git & Pull Request, serta aturan keamanan sebelum commit.
+This guide explains how to set up your development environment, the code conventions you
+**must follow**, the Git & Pull Request workflow, and the security rules to respect before
+committing.
 
-> Dengan berkontribusi, Anda dianggap telah membaca dan menyetujui
-> [Kode Etik (`CODE_OF_CONDUCT.md`)](CODE_OF_CONDUCT.md).
-
----
-
-## Daftar Isi
-
-- [Cara Berkontribusi](#cara-berkontribusi)
-- [Setup Lingkungan Development Lokal](#setup-lingkungan-development-lokal)
-- [Konvensi & Standar Kode WArsip](#konvensi--standar-kode-warsip)
-- [Alur Kerja Git & Pull Request](#alur-kerja-git--pull-request)
-- [Aturan Keamanan Wajib Sebelum Commit](#aturan-keamanan-wajib-sebelum-commit)
-- [Pertanyaan?](#pertanyaan)
+> By contributing, you are deemed to have read and agreed to our
+> [Code of Conduct (`CODE_OF_CONDUCT.md`)](CODE_OF_CONDUCT.md).
 
 ---
 
-## Cara Berkontribusi
+## Table of Contents
 
-Ada banyak cara untuk membantu, tidak harus menulis kode:
+- [Ways to Contribute](#ways-to-contribute)
+- [Local Development Setup](#local-development-setup)
+- [WArsip Code Conventions & Standards](#warsip-code-conventions--standards)
+- [Git Workflow & Pull Requests](#git-workflow--pull-requests)
+- [Mandatory Security Rules Before Committing](#mandatory-security-rules-before-committing)
+- [Questions?](#questions)
 
-| Kontribusi | Cara |
+---
+
+## Ways to Contribute
+
+There are many ways to help — you do not have to write code:
+
+| Contribution | How |
 |---|---|
-| 🐛 **Lapor bug** | Buka *issue* dengan template [Laporan Bug](.github/ISSUE_TEMPLATE/bug_report.md) |
-| 💡 **Usul fitur** | Buka *issue* dengan template [Permintaan Fitur](.github/ISSUE_TEMPLATE/feature_request.md) |
-| 📝 **Perbaikan dokumentasi** | Salah ketik, tautan rusak, penjelasan kurang jelas — kirim PR `docs/...` |
-| 🔧 **Kirim Pull Request** | Perbaikan bug, fitur baru, atau refactor sesuai konvensi di bawah |
-| 💬 **Diskusi & review** | Bantu jawab *issue*, beri masukan konstruktif pada PR orang lain |
+| 🐛 **Report a bug** | Open an issue using the [Bug Report](.github/ISSUE_TEMPLATE/bug_report.md) template |
+| 💡 **Request a feature** | Open an issue using the [Feature Request](.github/ISSUE_TEMPLATE/feature_request.md) template |
+| 📝 **Fix documentation** | Typos, broken links, unclear explanations — send a `docs/...` PR |
+| 🔧 **Send a Pull Request** | Bug fixes, new features, or refactors following the conventions below |
+| 💬 **Discuss & review** | Help answer issues and give constructive feedback on other people's PRs |
 
-Sebelum membuat *issue* baru, cari dulu apakah masalah serupa sudah pernah dilaporkan.
+Before opening a new issue, please search first to see whether a similar problem has
+already been reported.
 
 ---
 
-## Setup Lingkungan Development Lokal
+## Local Development Setup
 
-### Prasyarat
+### Prerequisites
 
-| Komponen | Versi disarankan | Catatan |
+| Component | Recommended version | Notes |
 |---|---|---|
-| **Node.js** | ≥ 20 (diuji di 25) | npm ≥ 10 |
-| **Python** | ≥ 3.11 (diuji di 3.14) | `python3 -m venv` tersedia |
-| **MySQL** | 8.x / 9.x | charset `utf8mb4` |
-| **Git** | terbaru | untuk clone & fork |
+| **Node.js** | ≥ 20 (tested on 25) | npm ≥ 10 |
+| **Python** | ≥ 3.11 (tested on 3.14) | `python3 -m venv` available |
+| **MySQL** | 8.x / 9.x | `utf8mb4` charset |
+| **Git** | latest | for cloning & forking |
 
-### 1. Clone repository
+### 1. Clone the repository
 
 ```bash
 git clone https://github.com/alifibn/WArsip.git
 cd WArsip
 ```
 
-*(Bila Anda bukan maintainer, fork dulu repositori ini lalu clone fork Anda — lihat [Alur Kerja Git](#alur-kerja-git--pull-request).)*
+*(If you are not a maintainer, fork the repository first and clone your fork — see [Git Workflow](#git-workflow--pull-requests).)*
 
-### 2. Siapkan database MySQL
+### 2. Prepare the MySQL database
 
 ```bash
-# macOS (Homebrew) — jika MySQL belum berjalan
+# macOS (Homebrew) — if MySQL is not running yet
 brew services start mysql
 
-# Buat database `warsip` + seluruh tabel (idempoten, tanpa DROP)
+# Create the `warsip` database + all tables (idempotent, no DROP)
 mysql -u root -p < database/schema.sql
 ```
 
-### 3. Jalankan microservice Python (port 4444)
+### 3. Run the Python microservice (port 4444)
 
 ```bash
 cd python-service
 python3 -m venv .venv
 source .venv/bin/activate          # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
-cp .env.example .env               # samakan PYTHON_SERVICE_KEY dengan backend
+cp .env.example .env               # match PYTHON_SERVICE_KEY with the backend
 uvicorn app.main:app --host 127.0.0.1 --port 4444
 ```
 
-Cek: `curl http://127.0.0.1:4444/health`
+Check: `curl http://127.0.0.1:4444/health`
 
-### 4. Jalankan backend Node.js (port 3333)
+### 4. Run the Node.js backend (port 3333)
 
 ```bash
-# terminal baru
+# new terminal
 cd backend
-cp .env.example .env               # isi ADMIN_PASSWORD, JWT_SECRET, kredensial MySQL, service key
+cp .env.example .env               # fill in ADMIN_PASSWORD, JWT_SECRET, MySQL credentials, service key
 npm install
-npm run seed                       # data dummy + file fisik + thumbnail (butuh Python service aktif)
-npm run migrate                    # jamin tabel riwayat chat + migrasi wa_* → whatsapp_* (aman diulang)
+npm run seed                       # dummy data + physical files + thumbnails (needs the Python service running)
+npm run migrate                    # ensure chat history tables + migrate wa_* → whatsapp_* (safe to re-run)
 npm run dev                        # http://localhost:3333
 ```
 
-Cek: `curl http://localhost:3333/api/health`
+Check: `curl http://localhost:3333/api/health`
 
-> **Perhatian:** `npm run seed` mengosongkan (TRUNCATE) tabel arsip dan menghapus isi
-> `storage/`. Jangan jalankan pada data penting. Riwayat chat WhatsApp
-> (`whatsapp_chats`, `whatsapp_messages`) **tidak** dihapus oleh seeder.
+> **Caution:** `npm run seed` empties (TRUNCATE) the archive tables and wipes the contents
+> of `storage/`. Do not run it against important data. WhatsApp chat history
+> (`whatsapp_chats`, `whatsapp_messages`) is **not** deleted by the seeder.
 
-Skrip verifikasi yang berguna (tanpa perlu scan QR WhatsApp):
+Useful verification scripts (no WhatsApp QR scan required):
 
 ```bash
-npm run verify:whatsapp   # persistensi & deduplikasi riwayat chat
-npm run verify:search     # perintah /cari + kirim ulang file
-npm run verify:access     # RBAC, whitelist WhatsApp & multi-nomor akun
-npm run verify:wa-lid     # akses bot untuk pengirim ber-JID LID
+npm run verify:whatsapp   # chat history persistence & deduplication
+npm run verify:search     # /cari command + file re-send
+npm run verify:access     # RBAC, WhatsApp whitelist & multi-number accounts
+npm run verify:wa-lid     # bot access for LID JID senders
 ```
 
-### 5. Jalankan frontend React (port 8888)
+### 5. Run the React frontend (port 8888)
 
 ```bash
-# terminal baru
+# new terminal
 cd frontend
-cp .env.example .env               # opsional untuk lokal
+cp .env.example .env               # optional for local development
 npm install
 npm run dev                        # http://localhost:8888
 ```
 
-Login memakai `ADMIN_USERNAME` / `ADMIN_PASSWORD` dari `backend/.env` (nilai awal/bootstrap).
-Vite mem-proxy `/api` dan `/socket.io` ke `http://127.0.0.1:3333`, sehingga frontend tidak
-perlu mengetahui port backend.
+Log in with `ADMIN_USERNAME` / `ADMIN_PASSWORD` from `backend/.env` (bootstrap values).
+Vite proxies `/api` and `/socket.io` to `http://127.0.0.1:3333`, so the frontend does not
+need to know the backend port.
 
-### Ringkasan port
+### Port Summary
 
-| Layanan | URL |
+| Service | URL |
 |---|---|
-| Frontend React (Vite) | `http://localhost:8888` |
-| Backend Fastify | `http://localhost:3333` |
-| Microservice Python | `http://127.0.0.1:4444` |
+| React frontend (Vite) | `http://localhost:8888` |
+| Fastify backend | `http://localhost:3333` |
+| Python microservice | `http://127.0.0.1:4444` |
 
-Rincian konfigurasi `.env`, seeder, dan struktur proyek tersedia di [`README.md`](README.md).
+Details about `.env` configuration, the seeder, and the project structure are available in [`README.md`](README.md).
 
 ---
 
-## Konvensi & Standar Kode WArsip
+## WArsip Code Conventions & Standards
 
-> **Penting:** Konvensi di bagian ini **wajib diikuti**. Pull Request yang melanggarnya
-> akan diminta menyesuaikan sebelum bisa di-*merge*.
+> **Important:** the conventions in this section are **mandatory**. Pull Requests that
+> violate them will be asked to adjust before they can be merged.
 
 ### Frontend
 
-- **React 19 (Vite 8) dengan plain JavaScript / JSX** — hanya `.js` dan `.jsx`.
-  **JANGAN menggunakan TypeScript** (tanpa `.ts`/`.tsx`, tanpa `tsconfig.json`, tanpa tipe
-  `interface`/`type` ala TypeScript).
-- **Tailwind CSS v4** dengan konfigurasi CSS-first `@theme` di `frontend/src/index.css` —
-  tanpa file `tailwind.config.js`.
-- Komponen ditulis sebagai fungsi dengan *hooks*; state global memakai Context yang sudah
-  ada (`Theme`, `Toast`, `Auth`, `Realtime`).
-- Panggilan API melalui helper `frontend/src/lib/api.js` (axios) — jangan menebar `fetch`
-  mentah di dalam komponen.
-- Struktur mengikuti pola yang ada: halaman di `src/pages/`, komponen per domain di
-  `src/components/<domain>/`, util murni di `src/lib/`.
+- **React 19 (Vite 8) with plain JavaScript / JSX** — `.js` and `.jsx` only.
+  **Do NOT use TypeScript** (no `.ts`/`.tsx`, no `tsconfig.json`, no TypeScript-style
+  `interface`/`type` declarations).
+- **Tailwind CSS v4** with CSS-first `@theme` configuration in `frontend/src/index.css` —
+  no `tailwind.config.js`.
+- Components are written as functions with *hooks*; global state uses the existing Contexts
+  (`Theme`, `Toast`, `Auth`, `Realtime`).
+- API calls go through the `frontend/src/lib/api.js` helper (axios) — do not scatter raw
+  `fetch` calls inside components.
+- Follow the existing structure: pages in `src/pages/`, domain components in
+  `src/components/<domain>/`, pure utilities in `src/lib/`.
 
-### Tipografi & Desain (Neutral Elegance)
+### Typography & Design (Neutral Elegance)
 
-- Font utama **Lexend** (Google Fonts, `wght 100..900`) untuk seluruh teks UI — heading,
-  body, tombol, input, select, modal, toast, tabel, sidebar, dan halaman login.
-  **JetBrains Mono** hanya untuk garis pohon (`├──`, `└──`, `│`).
-- Estetika **Neutral Elegance** wajib dipertahankan — warna hangat netral dengan aksen
-  sage/emerald redup, **tanpa** gradasi neon atau warna mencolok.
-- **Wajib mendukung Light Mode dan Dark Mode.** Setiap elemen baru harus diuji pada kedua
-  tema memakai token tema di `index.css` (jangan hardcode satu mode saja):
+- Primary font **Lexend** (Google Fonts, `wght 100..900`) for all UI text — headings, body,
+  buttons, inputs, selects, modals, toasts, tables, sidebar, and the login page.
+  **JetBrains Mono** is used only for tree lines (`├──`, `└──`, `│`).
+- The **Neutral Elegance** aesthetic must be preserved — warm neutral tones with a muted
+  sage/emerald accent, **no** neon gradients or flashy colors.
+- **Light Mode and Dark Mode support is mandatory.** Every new element must be tested in
+  both themes using the theme tokens in `index.css` (never hardcode a single mode):
 
   | Token | Light Mode | Dark Mode |
   |---|---|---|
@@ -171,159 +172,157 @@ Rincian konfigurasi `.env`, seeder, dan struktur proyek tersedia di [`README.md`
   | Card | `#FFFFFF` | `#191917` |
   | Border | `#E5E2DC` | `#2A2926` |
   | Text | `#1C1B18` | `#F2F0EB` |
-  | Aksen | `#1F3A34 → #2E564B` | `#2A5448 → #1D2926` |
+  | Accent | `#1F3A34 → #2E564B` | `#2A5448 → #1D2926` |
 
-- Ikon memakai `lucide-react`; grafik memakai Recharts. Toast/notifikasi memakai
-  komponen `ui/` yang sudah ada, bukan `alert()`.
+- Icons use `lucide-react`; charts use Recharts. Toasts/notifications use the existing
+  `ui/` components, not `alert()`.
 
 ### Backend
 
-- **Node.js (Fastify 5)** dengan ESM (`"type": "module"`), entry `backend/src/server.js`.
-- **Prepared statements wajib** untuk seluruh query MySQL — gunakan placeholder `?` pada
-  `pool.query` / `pool.execute`. Jangan pernah menyisipkan nilai langsung ke string SQL.
-  Wildcard `LIKE` di-escape dan `ORDER BY` berasal dari whitelist tetap.
-- **Validasi anti path traversal wajib** pada setiap operasi file/folder (buat, rename,
-  pindah, upload, unduh, hapus): lewati `sanitizeName()` dan pastikan path absolut tetap
-  berada di dalam `STORAGE_ROOT`. Jangan melemahkan atau melewati pengecekan ini.
-- Semua endpoint kecuali `GET /api/health` dan `POST /api/auth/login` wajib terautentikasi;
-  endpoint admin memakai hook `requireAdmin`, dan endpoint data wajib memfilter baris
-  sesuai scope perusahaan pengguna (`getRequestScope` / `assertCompanyAccess`) — jangan
-  menambah endpoint baru tanpa pengecekan akses.
-- Pesan error/validasi memakai bahasa Indonesia yang konsisten dengan endpoint yang ada.
-- Hindari menambah dependensi baru tanpa alasan kuat — jelaskan alasannya di deskripsi PR.
+- **Node.js (Fastify 5)** with ESM (`"type": "module"`), entry point `backend/src/server.js`.
+- **Prepared statements are mandatory** for every MySQL query — use `?` placeholders with
+  `pool.query` / `pool.execute`. Never interpolate values directly into a SQL string.
+  `LIKE` wildcards are escaped and `ORDER BY` comes from a fixed whitelist.
+- **Anti path traversal validation is mandatory** on every file/folder operation (create,
+  rename, move, upload, download, delete): pass through `sanitizeName()` and make sure the
+  absolute path stays inside `STORAGE_ROOT`. Do not weaken or bypass this check.
+- Every endpoint except `GET /api/health` and `POST /api/auth/login` must be authenticated;
+  admin endpoints use the `requireAdmin` hook, and data endpoints must filter rows according
+  to the user's company scope (`getRequestScope` / `assertCompanyAccess`) — never add a new
+  endpoint without access checks.
+- Error/validation messages follow the Indonesian wording already used by existing
+  endpoints (the application UI is in Indonesian).
+- Avoid adding new dependencies without a strong reason — explain it in the PR description.
 
 ### Database
 
-- Perubahan skema **wajib aditif dan idempoten**: `CREATE TABLE IF NOT EXISTS`, serta
-  `ADD COLUMN` / `ADD INDEX` hanya bila belum ada. **Jangan** memakai `DROP TABLE` atau
-  `TRUNCATE` di migrasi.
-- **Jangan mengubah atau menghapus tabel riwayat chat WhatsApp yang bersifat permanen** —
-  `whatsapp_chats` dan `whatsapp_messages`. Data tersebut harus tetap utuh lintas migrasi,
-  restart, dan seeder; memori RAM hanya untuk sesi interaktif bot.
+- Schema changes **must be additive and idempotent**: `CREATE TABLE IF NOT EXISTS`, and
+  `ADD COLUMN` / `ADD INDEX` only when missing. **Never** use `DROP TABLE` or `TRUNCATE` in
+  migrations.
+- **Never modify or delete the persistent WhatsApp chat history tables** —
+  `whatsapp_chats` and `whatsapp_messages`. That data must survive migrations, restarts,
+  and the seeder; RAM is only used for interactive bot sessions.
 
-### Microservice Python
+### Python Microservice
 
-- FastAPI, hanya mendengarkan di `127.0.0.1`, dan seluruh request wajib menyertakan header
-  `X-Service-Key`.
-- Gunakan `safe_resolve` (memastikan path berada di dalam `STORAGE_ROOT`) setiap kali
-  mengakses file.
+- FastAPI, listening on `127.0.0.1` only, and every request must include the
+  `X-Service-Key` header.
+- Use `safe_resolve` (ensuring the path is inside `STORAGE_ROOT`) every time you access a
+  file.
 
-### Gaya penulisan
+### Writing Style
 
-- UTF-8, 2 spasi untuk JS/JSX/CSS/JSON dan 4 spasi untuk Python (ikuti file sekitarnya),
-  akhiri file dengan newline.
-- Jangan menyertakan data pribadi, nomor asli, atau kredensial di kode maupun komentar.
+- UTF-8, 2 spaces for JS/JSX/CSS/JSON and 4 spaces for Python (follow the surrounding
+  files), end files with a newline.
+- Never include personal data, real phone numbers, or credentials in code or comments.
 
 ---
 
-## Alur Kerja Git & Pull Request
+## Git Workflow & Pull Requests
 
 ### 1. Fork & clone
 
-1. Buka <https://github.com/alifibn/WArsip> lalu klik **Fork**.
-2. Clone fork Anda dan tambahkan upstream:
+1. Open <https://github.com/alifibn/WArsip> and click **Fork**.
+2. Clone your fork and add the upstream remote:
 
 ```bash
-git clone https://github.com/<username-anda>/WArsip.git
+git clone https://github.com/<your-username>/WArsip.git
 cd WArsip
 git remote add upstream https://github.com/alifibn/WArsip.git
 git fetch upstream
 ```
 
-### 2. Buat branch dari `main`
+### 2. Create a branch from `main`
 
 ```bash
 git checkout main
 git pull upstream main
-git checkout -b feat/nama-fitur
+git checkout -b feat/your-feature
 ```
 
-Gunakan penamaan branch yang rapi:
+Use tidy branch names:
 
-| Prefix | Kegunaan | Contoh |
+| Prefix | Purpose | Example |
 |---|---|---|
-| `feat/nama-fitur` | Fitur baru | `feat/ekspor-kategori-zip` |
-| `fix/nama-bug` | Perbaikan bug | `fix/preview-pdf-dark-mode` |
-| `docs/nama-dokumen` | Dokumentasi | `docs/panduan-deploy` |
+| `feat/your-feature` | New feature | `feat/category-export-zip` |
+| `fix/your-bug` | Bug fix | `fix/pdf-preview-dark-mode` |
+| `docs/your-doc` | Documentation | `docs/deployment-guide` |
 
-### 3. Commit dengan Conventional Commits
+### 3. Commit using Conventional Commits
 
-Format: `type(scope): ringkasan singkat` — scope opsional, deskripsi ditulis konsisten
-dengan riwayat repo.
+Format: `type(scope): short summary` — the scope is optional and the description should be
+consistent with the repository's history.
 
 ```bash
-feat(arsip): tambah tombol ekspor kategori ke ZIP
-fix(whatsapp): perbaiki normalisasi nomor pada JID LID
-docs: lengkapi panduan kontribusi dan kode etik
-refactor(frontend): pisahkan logika pohon ke lib/treeOps
+feat(archive): add export category to ZIP button
+fix(whatsapp): fix number normalization for LID JIDs
+docs: complete the contributing guide and code of conduct
+refactor(frontend): extract tree logic into lib/treeOps
 ```
 
-Jenis `type` yang dipakai: `feat`, `fix`, `docs`, `refactor`, `style`, `chore`, `test`.
+`type` values in use: `feat`, `fix`, `docs`, `refactor`, `style`, `chore`, `test`.
 
-### 4. Pastikan semuanya bersih sebelum PR
+### 4. Make sure everything is clean before opening a PR
 
-- Jalankan `npm run dev` di `backend/` dan `frontend/` — **tidak boleh ada error** di
-  console browser maupun terminal.
-- Jalankan skrip verifikasi yang relevan (`npm run verify:*`) bila menyentuh backend
-  atau bot WhatsApp.
-- Uji tampilan pada **Light Mode** dan **Dark Mode**.
-- Bila mengubah perilaku publik, perbarui `README.md` terkait.
+- Run `npm run dev` in `backend/` and `frontend/` — there must be **no errors** in the
+  browser console or the terminal.
+- Run the relevant verification scripts (`npm run verify:*`) when touching the backend or
+  the WhatsApp bot.
+- Test the UI in **Light Mode** and **Dark Mode**.
+- When you change public behavior, update the related parts of `README.md`.
 
-### 5. Kirim Pull Request
+### 5. Submit the Pull Request
 
-1. Push branch Anda ke fork: `git push origin feat/nama-fitur`.
-2. Buka Pull Request ke branch `main` pada `alifibn/WArsip` — template PR akan terisi
-   otomatis; lengkapi seluruh checklist-nya.
-3. Kaitkan *issue* terkait (mis. `Closes #12`).
-4. Tunggu *review*; bila ada permintaan perubahan, tambahkan commit baru pada branch yang
-   sama.
+1. Push your branch to your fork: `git push origin feat/your-feature`.
+2. Open a Pull Request against the `main` branch of `alifibn/WArsip` — the PR template is
+   filled in automatically; complete every checklist item.
+3. Link the related issue (e.g. `Closes #12`).
+4. Wait for review; if changes are requested, add new commits to the same branch.
 
-> PR yang belum lulus checklist pengujian maupun checklist keamanan tidak akan di-*merge*.
+> PRs that do not pass the testing checklist or the security checklist will not be merged.
 
 ---
 
-## Aturan Keamanan Wajib Sebelum Commit
+## Mandatory Security Rules Before Committing
 
-> **Perhatian:** Repository ini publik. Pelanggaran aturan keamanan dapat menyebabkan
-> kontribusi ditolak dan akses kolaborasi dicabut.
+> **Attention:** this repository is public. Violating the security rules may lead to your
+> contribution being rejected and your collaboration access being revoked.
 
-**DILARANG meng-commit:**
+**You MUST NOT commit:**
 
-- File `.env` dalam bentuk apa pun (`.env`, `.env.local`, `.env.production`, `.env.*.local`)
-  — hanya `.env.example` berisi placeholder yang boleh di-commit.
-- Sesi autentikasi WhatsApp: `auth_info*`, `.wwebjs_auth*`, `.wwebjs_cache/`, `.sessions/`.
-- Folder `storage/` dan `uploads/` (arsip fisik, thumbnail, `.inbox/`), `node_modules/`,
-  `.venv/`, maupun `dist/`.
-- Kredensial apa pun: password, hash, token, `JWT_SECRET`, service key, kredensial
-  database, atau manifest impor lokal (`bulk-import-manifest*.json`).
-- Data pribadi: nomor telepon asli, IP/alamat server produksi, email/alamat pribadi, isi
-  arsip, atau percakapan WhatsApp nyata.
+- `.env` files of any kind (`.env`, `.env.local`, `.env.production`, `.env.*.local`) — only
+  `.env.example` with placeholders may be committed.
+- WhatsApp authentication sessions: `auth_info*`, `.wwebjs_auth*`, `.wwebjs_cache/`,
+  `.sessions/`.
+- The `storage/` and `uploads/` folders (physical archives, thumbnails, `.inbox/`),
+  `node_modules/`, `.venv/`, or `dist/`.
+- Any credentials: passwords, hashes, tokens, `JWT_SECRET`, service keys, database
+  credentials, or local import manifests (`bulk-import-manifest*.json`).
+- Personal data: real phone numbers, production server IPs/addresses, personal
+  email/addresses, archive contents, or real WhatsApp conversations.
 
-**WAJIB dilakukan:**
+**You MUST:**
 
-- Selalu gunakan **nomor dummy** — misal `08123456789` — untuk contoh, placeholder,
-  dokumentasi, maupun data pengujian.
-- Periksa file yang akan masuk commit sebelum push:
+- Always use **dummy numbers** — for example `08123456789` — for examples, placeholders,
+  documentation, and test data.
+- Review the files that are about to be committed before pushing:
 
 ```bash
 git status
 git diff --cached --name-only
 ```
 
-- Bila tidak sengaja meng-commit rahasia: **jangan** lanjut push — batalkan commit lokal
-  (`git reset HEAD~1`), rotasi kredensial terkait, lalu buat commit bersih. Bila sudah
-  ter-push, segera laporkan ke maintainer agar riwayat dapat dibersihkan.
+- If you accidentally commit a secret: **do not** push — undo the local commit
+  (`git reset HEAD~1`), rotate the affected credentials, and make a clean commit. If it has
+  already been pushed, report it to the maintainer immediately so the history can be
+  cleaned.
 
 ---
 
-## Pertanyaan?
+## Questions?
 
-- Buka *issue* di repository GitHub.
-- Baca juga [`README.md`](README.md) untuk dokumentasi arsitektur & fitur, serta
-  [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md) untuk standar perilaku komunitas.
+- Open an issue in the GitHub repository.
+- Also read [`README.md`](README.md) for the architecture & feature documentation, and
+  [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md) for the community behavior standards.
 
-Terima kasih telah membantu membuat WArsip lebih baik!
-
-
-
-
+Thank you for helping make WArsip better!

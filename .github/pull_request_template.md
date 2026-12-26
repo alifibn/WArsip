@@ -1,46 +1,46 @@
-## Ringkasan Perubahan
+## Summary
 
-<!-- Jelaskan secara singkat apa yang diubah dan mengapa perubahan ini diperlukan. -->
+<!-- Briefly describe what changed and why this change is needed. -->
 
-## Jenis Perubahan
+## Type of Change
 
-- [ ] 🐛 Bug fix (`fix`) — memperbaiki perilaku yang salah
-- [ ] ✨ New feature (`feat`) — menambahkan fitur baru
-- [ ] 📝 Docs (`docs`) — perubahan dokumentasi
-- [ ] ♻️ Refactor — perubahan struktur kode tanpa mengubah perilaku
-- [ ] 🎨 UI/Style — penyesuaian tampilan (Lexend / Neutral Elegance)
+- [ ] 🐛 Bug fix (`fix`) — fixes incorrect behavior
+- [ ] ✨ New feature (`feat`) — adds new functionality
+- [ ] 📝 Docs (`docs`) — documentation changes
+- [ ] ♻️ Refactor — code restructuring without changing behavior
+- [ ] 🎨 UI/Style — visual adjustments (Lexend / Neutral Elegance)
 
-## Issue Terkait
+## Related Issue
 
-<!-- Contoh: Closes #12 / Refs #34 -->
+<!-- e.g. Closes #12 / Refs #34 -->
 
-## Cara Pengujian
+## How to Test
 
-<!-- Langkah singkat untuk menguji perubahan ini di lingkungan lokal -->
+<!-- Short steps to verify this change locally -->
 
 1.
 2.
 3.
 
-## Checklist Pengujian
+## Testing Checklist
 
-- [ ] Backend berjalan normal di `http://localhost:3333` (`npm run dev` di `backend/`)
-- [ ] Microservice Python berjalan normal di `http://127.0.0.1:4444`
-- [ ] Frontend berjalan normal di `http://localhost:8888` (`npm run dev` di `frontend/`)
-- [ ] Tidak ada error di console browser (F12) maupun terminal backend
-- [ ] Tampilan diuji pada **Light Mode** dan **Dark Mode**
-- [ ] Font **Lexend** tetap dipakai dan estetika **Neutral Elegance** terjaga
-- [ ] Frontend memakai **plain JavaScript / JSX** (tidak ada TypeScript / `.ts` / `.tsx`)
-- [ ] Query MySQL memakai prepared statements (`?`) dan validasi anti path traversal tidak dilemahkan
-- [ ] Tabel riwayat chat WhatsApp (`whatsapp_chats`, `whatsapp_messages`) tidak diubah atau dihapus
+- [ ] Backend runs cleanly on `http://localhost:3333` (`npm run dev` in `backend/`)
+- [ ] Python microservice runs cleanly on `http://127.0.0.1:4444`
+- [ ] Frontend runs cleanly on `http://localhost:8888` (`npm run dev` in `frontend/`)
+- [ ] No errors in the browser console (F12) or the backend terminal
+- [ ] UI verified in **Light Mode** and **Dark Mode**
+- [ ] **Lexend** font and the **Neutral Elegance** aesthetic are preserved
+- [ ] Frontend uses **plain JavaScript / JSX** (no TypeScript / `.ts` / `.tsx`)
+- [ ] MySQL queries use prepared statements (`?`) and anti path traversal validation was not weakened
+- [ ] WhatsApp chat history tables (`whatsapp_chats`, `whatsapp_messages`) are not modified or dropped
 
-## Checklist Keamanan (Wajib)
+## Security Checklist (Required)
 
-- [ ] Tidak ada file `.env` yang ikut ter-commit
-- [ ] Tidak ada sesi WhatsApp (`auth_info*`, `.wwebjs_auth*`) yang ikut ter-commit
-- [ ] Tidak ada isi `storage/` / `uploads/` maupun arsip asli yang ikut ter-commit
-- [ ] Tidak ada kredensial, token, IP server, maupun nomor pribadi di diff (gunakan dummy `08123456789`)
+- [ ] No `.env` files are committed
+- [ ] No WhatsApp auth sessions (`auth_info*`, `.wwebjs_auth*`) are committed
+- [ ] No `storage/` / `uploads/` contents or real archive files are committed
+- [ ] No credentials, tokens, server IPs, or personal phone numbers appear in the diff (use dummy `08123456789`)
 
-## Catatan untuk Reviewer
+## Notes for Reviewers
 
-<!-- Hal yang perlu diperhatikan saat review, misalnya perubahan skema DB, migrasi, atau keputusan teknis. -->
+<!-- Anything reviewers should pay attention to, e.g. schema changes, migrations, or technical decisions. -->

@@ -1,50 +1,50 @@
 ---
-name: Laporan Bug
-about: Laporkan bug atau perilaku tak terduga pada WArsip
+name: Bug Report
+about: Report a bug or unexpected behavior in WArsip
 title: "[Bug] "
 labels: bug
 assignees: ''
 ---
 
-## Deskripsi Bug
+## Describe the Bug
 
-<!-- Jelaskan bug secara singkat dan jelas, apa yang terjadi dan di bagian mana. -->
+<!-- A clear and concise description of what the bug is and where it happens. -->
 
-## Langkah Reproduksi
+## To Reproduce
 
-<!-- Langkah-langkah untuk memunculkan bug kembali -->
+Steps to reproduce the behavior:
 
 1.
 2.
 3.
 
-## Hasil yang Diharapkan
+## Expected Behavior
 
-<!-- Apa yang seharusnya terjadi -->
+<!-- What you expected to happen -->
 
-## Hasil yang Terjadi (Kenyataan)
+## Actual Behavior
 
-<!-- Apa yang benar-benar terjadi — sertakan pesan error / log bila ada -->
+<!-- What actually happened — include error messages / logs if available -->
 
 ## Environment
 
-| Komponen | Versi / Nilai |
+| Component | Version / Value |
 |---|---|
-| OS | <!-- mis. macOS 15.2 / Ubuntu 24.04 / Windows 11 --> |
-| Node.js | <!-- mis. v20.18.0 --> |
-| Python | <!-- mis. 3.12.4 --> |
-| MySQL | <!-- mis. 8.4 / 9.x --> |
-| Browser | <!-- mis. Chrome 131, Firefox 132, Safari 18 --> |
-| Bagian terdampak | <!-- Frontend (8888) / Backend (3333) / Python service (4444) / Bot WhatsApp --> |
+| OS | <!-- e.g. macOS 15.2 / Ubuntu 24.04 / Windows 11 --> |
+| Node.js | <!-- e.g. v20.18.0 --> |
+| Python | <!-- e.g. 3.12.4 --> |
+| MySQL | <!-- e.g. 8.4 / 9.x --> |
+| Browser | <!-- e.g. Chrome 131, Firefox 132, Safari 18 --> |
+| Affected area | <!-- Frontend (8888) / Backend (3333) / Python service (4444) / WhatsApp Bot --> |
 
-## Screenshot / Log (opsional)
+## Screenshots / Logs (optional)
 
-<!-- Tempel screenshot, error console browser, atau potongan log terminal. -->
-<!-- SENSOR semua data sensitif: .env, token, password, nomor pribadi,
-     sesi WhatsApp, dan isi arsip pribadi. Gunakan nomor dummy 08123456789. -->
+<!-- Attach screenshots, browser console errors, or terminal log snippets. -->
+<!-- REDACT all sensitive data: .env values, tokens, passwords, personal phone numbers,
+     WhatsApp sessions, and private archive contents. Use a dummy number such as 08123456789. -->
 
 ## Checklist
 
-- [ ] Saya sudah mencari issue serupa sebelum membuat laporan ini
-- [ ] Saya sudah membaca [CONTRIBUTING.md](../../CONTRIBUTING.md) dan [CODE_OF_CONDUCT.md](../../CODE_OF_CONDUCT.md)
-- [ ] Laporan ini tidak memuat kredensial, `.env`, sesi WhatsApp, maupun data pribadi
+- [ ] I searched existing issues before opening this report
+- [ ] I have read [CONTRIBUTING.md](../../CONTRIBUTING.md) and [CODE_OF_CONDUCT.md](../../CODE_OF_CONDUCT.md)
+- [ ] This report contains no credentials, `.env` values, WhatsApp sessions, or personal data

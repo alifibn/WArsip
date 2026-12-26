@@ -1,6 +1,6 @@
 # WArsip
 
-> Sistem manajemen arsip dokumen & media lokal yang terintegrasi langsung dengan **WhatsApp Web (scan QR)**, dilengkapi visualisasi *tree* folder bergaya perintah `tree` macOS/Linux dan dashboard analitik bertema **Neutral Elegance**.
+> A local document & media archive management system that integrates directly with **WhatsApp Web (QR scan)**, complete with a `tree`-style folder visualization inspired by the macOS/Linux `tree` command and an analytics dashboard built around the **Neutral Elegance** theme.
 
 **React (Vite) · Fastify · Baileys · Socket.IO · MySQL · FastAPI**
 
@@ -8,165 +8,167 @@ Frontend `localhost:8888` · Backend `localhost:3333` · Python service `localho
 
 ---
 
-## Pembaruan Terbaru
+## Latest Updates
 
-Rilis ini berfokus pada **keamanan multi-pengguna**: pemisahan akses Admin dan User Biasa, pengelolaan akun mandiri lewat menu profil, manajemen user dengan generator password acak siap salin, serta kontrol akses WhatsApp berlapis (multi-nomor per akun + whitelist per perusahaan).
+This release focuses on **multi-user security**: separating Admin and Regular User access, self-service account management through the profile menu, user management with a one-click-copy random password generator, and layered WhatsApp access control (multiple numbers per account + per-company whitelists).
 
-| Fitur | Ringkasan |
+| Feature | Summary |
 |---|---|
-| **Multi-User & Role-Based Access Control (RBAC)** | Dua peran — `Admin` dan `User Biasa` — dengan pembatasan akses per perusahaan. Hanya perusahaan yang ditugaskan yang tampil di dashboard, arsip, pencarian, maupun WhatsApp Bot; setiap izin divalidasi di sisi server. |
-| **Menu Profil Akun (Pojok Kanan Atas)** | Pemisahan pengaturan yang tegas: User Biasa mengelola profil, ubah password, dan nomor WhatsApp pribadinya langsung dari dropdown profil tanpa pernah melihat pengaturan global sistem (Pengaturan & WhatsApp Bot khusus Admin). |
-| **Manajemen User Praktis** | Pembuatan akun dengan **generator password acak otomatis** (`crypto.getRandomValues`) yang siap disalin (copy-paste) dalam sekali klik, pemilihan akses perusahaan dari daftar perusahaan yang tersedia, role, status aktif, dan nomor WhatsApp utama. |
-| **Multi-Nomor WhatsApp per Akun (Maks. 5 Nomor)** | Setiap akun (Admin maupun User Biasa) dapat mendaftarkan hingga 5 nomor WhatsApp; nomor otomatis mewarisi hak akses perusahaan akun tersebut pada WhatsApp Bot. |
-| **Whitelist WhatsApp per Perusahaan** | Admin menentukan nomor WhatsApp mana saja yang diizinkan mengakses perusahaan tertentu lewat dashboard; nomor tak terdaftar dibalas sopan dan file yang dikirim tidak disimpan. |
-| **Normalisasi Nomor WhatsApp** | Seluruh nomor dari input dashboard, API, maupun JID Baileys dinormalkan ke format standar `628xxxxxxxxxx` sebelum disimpan. |
+| **Multi-User & Role-Based Access Control (RBAC)** | Two roles — `Admin` and `Regular User` — with per-company access scoping. Only assigned companies appear in the dashboard, archive, search, and WhatsApp Bot; every permission is validated on the server. |
+| **Account Profile Menu (Top-Right Corner)** | A clear separation of settings: Regular Users manage their profile, change their password, and register their personal WhatsApp numbers straight from the profile dropdown without ever seeing global system settings (Settings & WhatsApp Bot are Admin-only). |
+| **Practical User Management** | Account creation with an **automatic random password generator** (`crypto.getRandomValues`) that is ready to copy (copy-paste) in a single click, company access selected from the available company list, plus role, active status, and primary WhatsApp number. |
+| **Multi-Number WhatsApp per Account (Max. 5 Numbers)** | Every account (Admin or Regular User) can register up to 5 WhatsApp numbers; each number automatically inherits that account's company access on the WhatsApp Bot. |
+| **Per-Company WhatsApp Whitelist** | Admins decide which WhatsApp numbers may access a given company from the dashboard; unregistered numbers receive a polite reply and the files they send are not stored. |
+| **WhatsApp Number Normalization** | Every number from the dashboard, API, or Baileys JIDs is normalized to the standard `628xxxxxxxxxx` format before being stored. |
 
-### Rilis sebelumnya
+### Previous Releases
 
-- **Hierarki Arsip 4 Tingkat & Unlimited Nested Subfolder** — `Perusahaan → Kategori → Subfolder (rekursif tanpa batas) → File` dengan garis pohon (`├──`, `└──`, `│`).
-- **Persistensi State Tree Folder** di `localStorage` serta **Drag & Drop** untuk mengurutkan node maupun memindahkan file antar subfolder.
-- **Double-Click Preview File** (gambar, PDF, video/audio, teks, kartu unduhan) tanpa berpindah halaman.
-- **Pencarian File via WhatsApp Bot** (`/cari`, `/search`, `/find`) lengkap dengan kirim ulang file ke chat.
-- **Riwayat Chat WhatsApp Persisten** di MySQL (`whatsapp_chats` & `whatsapp_messages`).
-- **Tipografi Modern** — Google Font **Lexend** dengan tema *Neutral Elegance* Light & Dark Mode.
+- **4-Level Archive Hierarchy & Unlimited Nested Subfolders** — `Company → Category → Subfolder (unlimited recursion) → File` with tree connector lines (`├──`, `└──`, `│`).
+- **Folder Tree State Persistence** in `localStorage` plus **Drag & Drop** for reordering nodes and moving files between subfolders.
+- **Double-Click File Preview** (images, PDF, video/audio, text, download card) without leaving the page.
+- **File Search via WhatsApp Bot** (`/cari`, `/search`, `/find`) including sending a file back to the chat.
+- **Persistent WhatsApp Chat History** in MySQL (`whatsapp_chats` & `whatsapp_messages`).
+- **Modern Typography** — Google Font **Lexend** with the *Neutral Elegance* Light & Dark Mode themes.
 
-> Rincian teknis setiap fitur di atas diuraikan pada [Fitur Unggulan](#fitur-unggulan).
-
----
-
-## Daftar Isi
-
-- [Pembaruan Terbaru](#pembaruan-terbaru)
-- [Fitur Unggulan](#fitur-unggulan)
-- [Arsitektur Sistem](#arsitektur-sistem)
-- [Perintah Bot WhatsApp](#perintah-bot-whatsapp)
-- [Prasyarat](#prasyarat)
-- [Instalasi](#instalasi)
-- [Konfigurasi `.env`](#konfigurasi-env)
-- [Data Dummy (Seeder)](#data-dummy-seeder)
-- [Struktur Proyek](#struktur-proyek)
-- [Deployment Produksi (Subpath)](#deployment-produksi-subpath)
-- [Catatan Keamanan](#catatan-keamanan)
-- [Berkontribusi (Contributing)](#berkontribusi-contributing)
+> Technical details for every feature above are described in [Key Features](#key-features).
 
 ---
 
-## Fitur Unggulan
+## Table of Contents
 
-### 1. Arsip Folder Tree (`tree` / `pwd` style)
+- [Latest Updates](#latest-updates)
+- [Key Features](#key-features)
+- [System Architecture](#system-architecture)
+- [WhatsApp Bot Commands](#whatsapp-bot-commands)
+- [Prerequisites](#prerequisites)
+- [Installation](#installation)
+- [`.env` Configuration](#env-configuration)
+- [Dummy Data (Seeder)](#dummy-data-seeder)
+- [Project Structure](#project-structure)
+- [Production Deployment (Subpath)](#production-deployment-subpath)
+- [Security Notes](#security-notes)
+- [Contributing](#contributing)
 
-Struktur **Perusahaan → Kategori → Subfolder → File** dengan **subfolder bersarang tanpa batas kedalaman** (self-referencing `parent_id`, mis. `Keuangan → 2026 → Q4 → Desember → Invoice Vendor → Bukti Transfer`) dirender oleh komponen pohon **rekursif** dengan garis penghubung presisi (`├──`, `└──`, `│`) menggunakan font monospace khusus garis pohon, lengkap dengan:
+---
 
-- Level teratas adalah **perusahaan** (mis. `PT. Ayalna Inovasi Group`), dapat di-expand/collapse.
-- Filter / pemilih perusahaan (Company Switcher) di halaman Arsip, Dokumen, dan Media.
-- CRUD perusahaan (tambah, ganti nama, hapus) dari tree maupun halaman Pengaturan.
-- **Status collapse / expand otomatis tersimpan di `localStorage`** (`warsip_arsip_tree_expanded_v1`) untuk setiap node — perusahaan, kategori, maupun subfolder di kedalaman berapa pun. Refresh browser atau berpindah halaman lalu kembali ke `/arsip` mempertahankan status persis seperti terakhir dipilih. Tombol **Perluas** / **Ciutkan** juga ikut tersimpan; pengguna baru mendapat default semua perusahaan terbuka.
-- **Drag and Drop urutan kustom**: seret pegangan (`GripVertical`) di sisi kiri node untuk mengatur urutan **Perusahaan**, **Kategori**, maupun **Subfolder** di level mana pun. Node hanya bisa ditukar dengan saudara satu level (induk & tipe sama) sehingga subfolder tidak mungkin terlempar ke level lain; garis penghubung pohon menyesuaikan secara real-time. Urutan disimpan **optimistik** ke `localStorage` lalu disinkronkan ke MySQL lewat kolom `sort_order` (`PUT /api/companies/reorder`, `PUT /api/categories/reorder`, `PUT /api/folders/reorder`) — bila gagal, urutan di-rollback dan toast error ditampilkan.
-- **Drag & Drop file antar folder**: seret node file ke atas folder/subfolder (atau kategori untuk root kategori) untuk memindahkannya. Folder tujuan di-highlight halus dengan label *"Lepas untuk memindahkan"*, file & folder fisik ikut berpindah di `storage/`, jumlah file & ukuran folder langsung terbarui (optimistic UI + rollback saat gagal) melalui `PUT /api/files/:id/move`.
-- **Double-click file → modal preview**: klik 2× pada file di tree membuka modal pratinjau elegan tanpa meninggalkan halaman — gambar (full-resolution `object-contain`), PDF (iframe embed), video/audio (player native), teks/kode/markdown (cuplikan monospace), dan kartu info + tombol **Unduh File** untuk format lain. Header/footer modal menampilkan nama file, path hierarki lengkap, ukuran & ekstensi, tombol unduh, serta tutup dengan `Esc`.
-- Jumlah file dan total ukuran pada setiap node (termasuk turunan, dihitung rekursif).
-- Pencarian instan yang otomatis membuka cabang yang cocok.
-- Aksi cepat di **setiap level**: buat kategori / `+ Subfolder` baru, ganti nama, pindahkan folder, preview, unduh, hapus.
-- Pemilih folder hierarkis (modal upload, pindah file, dan buat folder) menampilkan path breadcrumb lengkap `Keuangan / 2026 / Q4 / Desember` dengan indentasi kedalaman.
-- Panel detail node (path, dimensi, jumlah halaman, cuplikan teks, sumber arsip).
+## Key Features
 
-### 2. Integrasi WhatsApp Web via QR Code
+### 1. Archive Folder Tree (`tree` / `pwd` style)
 
-- Status real-time via Socket.IO: **Disconnected → Connecting → Menunggu Scan QR → Connected**.
-- QR Code dibuat di backend (Baileys) dan dikirim ke dashboard sebagai gambar — tidak perlu browser headless.
-- Alur arsip interaktif 3 langkah: kirim file → bot menampilkan daftar **perusahaan** bernomor → balas nomor/nama perusahaan → bot menampilkan kategori & subfolder perusahaan tersebut → balas nomor/jalur folder → bot menanyakan **nama file** → `skip` / `-` / tanpa balasan (timeout) → file disimpan dengan nama asli.
-- Perintah manajemen langsung dari chat: `/newcompany`, `/newcategory`, `/newfolder`, `/folders`, `/companies`.
-- `/newfolder` mendukung **subfolder bertingkat tanpa batas** — `/newfolder Keuangan/2026/Q4/Desember` (atau diawali nama perusahaan) otomatis membuat seluruh rantai induk yang belum ada.
-- `/folders` menampilkan pohon folder **rekursif** rapi dengan garis `├──`, `└──`, `│` di chat.
-- **Pencarian arsip dari chat**: `/cari <nama file> [jenis]` (alias `/search`, `/find`) — contoh `/cari laporan`, `/cari laporan pdf`, `/cari kontrak | docx`, `/cari invoice type:pdf`, `/cari gambar`, `/cari laporan pdf company:ayalna`. Bot membalas daftar bernomor berisi **lokasi hierarki lengkap hingga subfolder terdalam** + jenis • ukuran • tanggal; **balas nomor file (mis. `1`) untuk dikirim ulang ke chat** (berlaku ± 3 menit, `/batal` untuk menutup). Semua pencarian & file terkirim tercatat di riwayat `/whatsapp`.
-- **Riwayat chat permanen di MySQL**: seluruh percakapan & pesan (masuk, media, balasan bot) disimpan di tabel `whatsapp_chats` dan `whatsapp_messages`, sehingga halaman `/whatsapp` selalu identik setelah refresh maupun restart server.
-- Halaman **Chat**: daftar percakapan dengan scroll independen, isi pesan auto-scroll ke pesan terbaru, penanda "Pesan baru ↓" saat membaca riwayat, preview media, dan tombol **Arsipkan** untuk menyalin media dari riwayat chat ke folder arsip mana pun.
-- Sesi login tersimpan di `backend/auth_info/` (gitignored) dan otomatis dipulihkan saat server start.
+The **Company → Category → Subfolder → File** hierarchy with **unlimited nested subfolder depth** (self-referencing `parent_id`, e.g. `Finance → 2026 → Q4 → December → Vendor Invoice → Transfer Receipt`) is rendered by a **recursive** tree component with precise connector lines (`├──`, `└──`, `│`) using a dedicated monospace font for tree lines, complete with:
 
-### 3. Dashboard Analitik
+- Top-level nodes are **companies** (e.g. `PT. Ayalna Inovasi Group`) and can be expanded or collapsed.
+- A company filter / selector (Company Switcher) on the Archive, Documents, and Media pages.
+- Company CRUD (create, rename, delete) from the tree as well as the Settings page.
+- **Collapse/expand state automatically saved to `localStorage`** (`warsip_arsip_tree_expanded_v1`) for every node — company, category, or subfolder at any depth. Refreshing the browser or navigating away and back to `/arsip` preserves the exact state you left. The **Expand** / **Collapse** buttons are saved too; new users start with every company expanded by default.
+- **Custom-order drag and drop**: drag the handle (`GripVertical`) on the left side of a node to reorder **Companies**, **Categories**, and **Subfolders** at any level. Nodes can only be swapped with siblings on the same level (same parent & type), so a subfolder can never be dropped into another level; the tree connector lines adapt in real time. The order is saved **optimistically** to `localStorage` and then synced to MySQL through the `sort_order` column (`PUT /api/companies/reorder`, `PUT /api/categories/reorder`, `PUT /api/folders/reorder`) — if the request fails, the order is rolled back and an error toast is shown.
+- **Drag & drop files between folders**: drag a file node onto a folder/subfolder (or a category, for the category root) to move it. The destination folder is subtly highlighted with the label *"Lepas untuk memindahkan"*, the physical file & folder move inside `storage/`, and the file count & folder size update immediately (optimistic UI + rollback on failure) via `PUT /api/files/:id/move`.
+- **Double-click a file → preview modal**: clicking 2× on a file in the tree opens an elegant preview modal without leaving the page — images (full-resolution `object-contain`), PDF (embedded iframe), video/audio (native player), text/code/markdown (monospace excerpt), and an info card plus a **Download File** button for other formats. The modal header/footer show the file name, full hierarchy path, size & extension, a download button, and the modal closes with `Esc`.
+- File count and total size on every node (including descendants, computed recursively).
+- Instant search that automatically expands matching branches.
+- Quick actions at **every level**: create category / new `+ Subfolder`, rename, move folder, preview, download, delete.
+- Hierarchical folder picker (upload modal, move file, and create folder) showing the full breadcrumb path `Finance / 2026 / Q4 / December` with depth indentation.
+- Node detail panel (path, dimensions, page count, text excerpt, archive source).
 
-- Kartu ringkasan: total file, kategori & folder, ruang penyimpanan, status bot WhatsApp.
-- Grafik pertumbuhan arsip 12 bulan (Recharts) dengan toggle **Jumlah file / Ukuran**.
-- Distribusi kategori dan jejak aktivitas terbaru (upload dashboard, WhatsApp, rename, move, delete, pembuatan folder/kategori).
-- Semua kartu & feed diperbarui real-time lewat Socket.IO.
+### 2. WhatsApp Web Integration via QR Code
 
-### 4. Pustaka Dokumen & Media
+- Real-time status over Socket.IO: **Disconnected → Connecting → Waiting for QR scan → Connected**.
+- The QR Code is generated on the backend (Baileys) and sent to the dashboard as an image — no headless browser required.
+- Interactive 3-step archiving flow: send a file → the bot shows a numbered list of **companies** → reply with the number/name of the company → the bot shows that company's categories & subfolders → reply with the folder number/path → the bot asks for the **file name** → `skip` / `-` / no reply (timeout) → the file is stored under its original name.
+- Management commands straight from chat: `/newcompany`, `/newcategory`, `/newfolder`, `/folders`, `/companies`.
+- `/newfolder` supports **unlimited nested subfolders** — `/newfolder Finance/2026/Q4/December` (or prefixed with a company name) automatically creates the entire parent chain that does not exist yet.
+- `/folders` prints a tidy **recursive** folder tree with `├──`, `└──`, `│` lines right in the chat.
+- **Archive search from chat**: `/cari <file name> [type]` (aliases `/search`, `/find`) — for example `/cari laporan`, `/cari laporan pdf`, `/cari kontrak | docx`, `/cari invoice type:pdf`, `/cari gambar`, `/cari laporan pdf company:ayalna`. The bot replies with a numbered list showing the **full hierarchy location down to the deepest subfolder** + type • size • date; **reply with the file number (e.g. `1`) to have the file re-sent to the chat** (valid for ± 3 minutes, `/batal` to close). Every search and delivered file is recorded in the `/whatsapp` history.
+- **Permanent chat history in MySQL**: every conversation & message (incoming, media, bot replies) is stored in the `whatsapp_chats` and `whatsapp_messages` tables, so the `/whatsapp` page stays identical after a refresh or a server restart.
+- The **Chat** page: conversation list with independent scrolling, messages auto-scroll to the latest message, a "Pesan baru ↓" indicator while reading history, media previews, and an **Archive** button to copy media from chat history into any archive folder.
+- The login session is stored in `backend/auth_info/` (gitignored) and restored automatically when the server starts.
 
-- **Daftar Dokumen**: tabel dengan pencarian, filter kategori, ekstensi, rentang tanggal, pengurutan, paginasi, preview cepat, unduh, rename, pindah, hapus.
-- **Gambar & Media**: galeri masonry dengan thumbnail hasil microservice Python, lightbox layar penuh (navigasi keyboard ←/→/Esc), info dimensi & ukuran.
-- Preview inline untuk gambar, PDF (iframe), video, audio, dan file teks (cuplikan 200 KB pertama).
+> Bot commands and bot replies are printed by the application in Indonesian; the examples below are shown verbatim as they appear in the app.
 
-### 5. Upload Langsung dari Dashboard
+### 3. Analytics Dashboard
 
-- Area drag-and-drop multi-file dengan progress bar per file dan total.
-- Pilih **perusahaan** terlebih dahulu (wajib), lalu kategori otomatis terfilter sesuai perusahaan, lalu subfolder tujuan; **buat folder baru langsung dari halaman upload**.
-- Input nama file kustom (opsional) — ekstensi asli dipertahankan otomatis.
-- Duplikat nama otomatis diberi akhiran `(2)`, `(3)`, dst.
+- Summary cards: total files, categories & folders, storage space, WhatsApp bot status.
+- 12-month archive growth chart (Recharts) with a **Files / Size** toggle.
+- Category distribution and a recent activity feed (dashboard uploads, WhatsApp, rename, move, delete, folder/category creation).
+- Every card & feed updates in real time over Socket.IO.
+
+### 4. Document & Media Library
+
+- **Documents**: table with search, category filter, extension, date range, sorting, pagination, quick preview, download, rename, move, delete.
+- **Images & Media**: masonry gallery with thumbnails produced by the Python microservice, full-screen lightbox (keyboard navigation ←/→/Esc), dimension & size info.
+- Inline preview for images, PDF (iframe), video, audio, and text files (first 200 KB excerpt).
+
+### 5. Direct Upload from Dashboard
+
+- Multi-file drag-and-drop area with per-file and total progress bars.
+- Pick a **company** first (required), then the category is filtered automatically to that company, then the destination subfolder; **create a new folder directly from the upload page**.
+- Optional custom file name input — the original extension is preserved automatically.
+- Duplicate names automatically receive a `(2)`, `(3)`, etc. suffix.
 
 ### 6. Neutral Elegance UI
 
-- **Light Mode**: off-white hangat `#FAF9F7`, kartu `#FFFFFF`, border `#E5E2DC`, teks `#1C1B18`, aksen sage/emerald `#1F3A34 → #2E564B`.
-- **Dark Mode**: charcoal gelap `#111110`, kartu `#191917`, border `#2A2926`, teks ivory `#F2F0EB`, aksen `#2A5448 → #1D2926`.
-- Tema diterapkan sebelum paint (tanpa kedipan), tersimpan di `localStorage`.
-- Font utama **Lexend** (Google Fonts, `wght 100..900`) untuk seluruh teks UI: heading, body, tombol, input, select, modal, toast, tabel, sidebar, dan halaman login. **JetBrains Mono** hanya dipakai untuk garis pohon (`├──`, `└──`, `│`); angka & path memakai Lexend dengan `tabular-nums`.
-- Skeleton loading, toast minimalis, sidebar collapsible, modal & konfirmasi yang tenang.
+- **Light Mode**: warm off-white `#FAF9F7`, cards `#FFFFFF`, border `#E5E2DC`, text `#1C1B18`, sage/emerald accent `#1F3A34 → #2E564B`.
+- **Dark Mode**: deep charcoal `#111110`, cards `#191917`, border `#2A2926`, ivory text `#F2F0EB`, accent `#2A5448 → #1D2926`.
+- The theme is applied before paint (no flash) and persisted in `localStorage`.
+- Primary font **Lexend** (Google Fonts, `wght 100..900`) for all UI text: headings, body, buttons, inputs, selects, modals, toasts, tables, sidebar, and the login page. **JetBrains Mono** is used only for tree lines (`├──`, `└──`, `│`); numbers & paths use Lexend with `tabular-nums`.
+- Skeleton loading states, minimal toasts, a collapsible sidebar, and calm modals & confirmations.
 
 ### 7. Multi-User & Role-Based Access Control (RBAC)
 
-- Dua peran: **`Admin`** (akses penuh ke semua perusahaan + fitur sistem) dan **`User Biasa`** (hanya perusahaan yang ditugaskan). Tanpa registrasi publik — akun dibuat oleh Admin.
-- Kredensial disimpan di tabel `users` (MySQL) dengan hash **bcrypt**; `.env` (`ADMIN_USERNAME`, `ADMIN_PASSWORD`, `ADMIN_PASSWORD_HASH`) hanya nilai awal (bootstrap) saat tabel belum berisi akun.
-- **Pembatasan akses per perusahaan** lewat relasi `user_company_access`: menyaring daftar perusahaan, kategori, folder, pohon arsip, dashboard, daftar file, pencarian, feed aktivitas, hingga unggah file. Permintaan ke perusahaan di luar izin dijawab `403` (*"Anda tidak memiliki akses ke perusahaan ini."*).
-- **Izin dibaca ulang dari MySQL pada setiap request** (bukan dari isi token), sehingga pencabutan akses maupun penonaktifan akun berlaku seketika tanpa menunggu sesi kedaluwarsa.
-- Endpoint khusus Admin (`/api/admin/*`, `/api/settings/*`, `/api/whatsapp/*`, `/api/system/*`) dijaga `requireAdmin`; halaman **Pengaturan** dan **WhatsApp** hanya tampil di sidebar Admin.
-- Sesi **JWT HttpOnly cookie** (`SameSite=Lax`), rate limit login 15/menit, seluruh endpoint `/api/*` (kecuali `/api/health` dan `/api/auth/login`) terlindungi.
+- Two roles: **`Admin`** (full access to every company + system features) and **`Regular User`** (only assigned companies). There is no public registration — accounts are created by an Admin.
+- Credentials are stored in the `users` table (MySQL) with **bcrypt** hashes; `.env` (`ADMIN_USERNAME`, `ADMIN_PASSWORD`, `ADMIN_PASSWORD_HASH`) only provides initial (bootstrap) values while the table has no accounts yet.
+- **Per-company access restriction** through the `user_company_access` relation: it filters the company list, categories, folders, archive tree, dashboard, file list, search, activity feed, and file uploads. Requests to a company outside your permissions return `403` (*"Anda tidak memiliki akses ke perusahaan ini."*).
+- **Permissions are re-read from MySQL on every request** (not from the token), so revoking access or deactivating an account takes effect immediately without waiting for the session to expire.
+- Admin-only endpoints (`/api/admin/*`, `/api/settings/*`, `/api/whatsapp/*`, `/api/system/*`) are guarded by `requireAdmin`; the **Settings** and **WhatsApp** pages only appear in the Admin sidebar.
+- **JWT HttpOnly cookie** sessions (`SameSite=Lax`), login rate limit of 15/minute, and every `/api/*` endpoint (except `/api/health` and `/api/auth/login`) is protected.
 
-### 8. Menu Profil Akun (Pojok Kanan Atas)
+### 8. Account Profile Menu (Top-Right Corner)
 
-- Dropdown profil di pojok kanan atas topbar menampilkan nama lengkap, `@username`, dan badge peran (**Admin** / **User**).
-- Isinya **Pengaturan Akun** (`/account`) dan **Keluar** — tersedia untuk semua peran.
-- Halaman `/account` memuat: kartu profil (nama, username, role, jumlah akses perusahaan), **ubah password** (verifikasi password saat ini, minimal 8 karakter, hash baru langsung aktif tanpa restart), pilihan tema tampilan, dan pengelolaan **nomor WhatsApp pribadi**.
-- User Biasa **tidak melihat** pengaturan global sistem (perusahaan, kategori, bot, whitelist, status layanan) — seluruhnya hanya untuk Admin.
+- The profile dropdown in the top-right corner displays the full name, `@username`, and a role badge (**Admin** / **User**).
+- It contains **Account Settings** (`/account`) and **Sign Out** — available to every role.
+- The `/account` page includes: a profile card (name, username, role, number of company accesses), **change password** (verify the current password, minimum 8 characters, the new hash takes effect immediately without a restart), theme preference, and management of **personal WhatsApp numbers**.
+- Regular Users do **not** see global system settings (companies, categories, bot, whitelist, service status) — those are Admin-only.
 
-### 9. Manajemen User (Admin)
+### 9. User Management (Admin)
 
-- Halaman **Pengaturan → Manajemen User**: daftar akun, tambah, ubah, aktif/nonaktifkan, reset password, dan hapus.
-- **Generator password acak otomatis** (`crypto.getRandomValues`, 14 karakter, memuat huruf besar/kecil, angka, dan simbol) langsung terisi saat formulir tambah user dibuka — Admin dapat membuat ulang atau menulis sendiri.
-- Setelah user dibuat, dialog **kredensial** menampilkan `Username: … | Password: …` dengan tombol **Salin** (Clipboard API + fallback `execCommand`) sekali klik, siap dikirim ke user.
-- **Pemilihan akses perusahaan** berupa checklist dari daftar perusahaan yang tersedia; role, status aktif, nama lengkap, dan nomor WhatsApp utama diatur dalam satu formulir.
-- Pengaman: Admin tidak dapat menonaktifkan, menurunkan peran, atau menghapus akunnya sendiri, dan sistem selalu menyisakan minimal satu Admin aktif.
+- **Settings → User Management** page: account list, add, edit, activate/deactivate, reset password, and delete.
+- **Automatic random password generator** (`crypto.getRandomValues`, 14 characters, mixing upper/lowercase letters, digits, and symbols) is pre-filled automatically when the add-user form opens — the Admin can regenerate it or type their own.
+- After a user is created, a **credentials** dialog shows `Username: … | Password: …` with a one-click **Copy** button (Clipboard API + `execCommand` fallback), ready to send to the user.
+- **Company access selection** as a checklist of available companies; role, active status, full name, and primary WhatsApp number are configured in the same form.
+- Safeguards: an Admin cannot deactivate, demote, or delete their own account, and the system always keeps at least one active Admin.
 
-### 10. Multi-Nomor WhatsApp per Akun (Maks. 5 Nomor)
+### 10. Multi-Number WhatsApp per Account (Max. 5 Numbers)
 
-- Setiap akun dapat mendaftarkan hingga **5 nomor WhatsApp** lewat `/account` (panel *Nomor WhatsApp Saya*) — tambah, beri label, dan hapus sendiri; nomor pertama otomatis menjadi nomor utama.
-- **Pop-up arahan opsional (onboarding)**: saat masuk dashboard, akun yang belum memiliki nomor WhatsApp melihat modal *"Hubungkan Nomor WhatsApp Anda"* (bisa dilewati — status *"Nanti saja"* disimpan di `sessionStorage`, jadi tidak mengganggu selama sesi dan muncul lagi pada sesi login berikutnya). Modal langsung menambahkan nomor lewat `POST /api/account/whatsapp-numbers` dan menyegarkan daftar nomor di Pengaturan Akun.
-- Semua contoh/placeholder nomor di UI, dokumentasi, dan `.env.example` memakai nomor fiktif `08123456789` — tidak ada nomor pribadi yang di-hardcode di repositori.
-- Nomor dinormalkan ke format `628xxxxxxxxxx` (dari `08…`, `+62…`, `8…`, `0062…`, atau JID `@s.whatsapp.net`) dengan validasi panjang dan penolakan duplikat lintas akun.
-- Nomor milik akun **Admin** berhak atas semua perusahaan di WhatsApp Bot (termasuk `/newcompany`, `/newcategory`, `/newfolder`); nomor milik User Biasa mewarisi daftar perusahaan di `user_company_access`.
-- Nomor utama Admin (opsional) dibaca dari `.env` `PRIMARY_WHATSAPP_NUMBER`; bila diisi, nomor tersebut di-seed sekali secara idempoten sebagai nomor default Admin sekaligus whitelist perusahaan utama.
+- Every account can register up to **5 WhatsApp numbers** through `/account` (*My WhatsApp Numbers* panel) — add, label, and remove them yourself; the first number automatically becomes the primary number.
+- **Optional onboarding pop-up**: when entering the dashboard, accounts with no WhatsApp number yet see a *"Hubungkan Nomor WhatsApp Anda"* modal (skippable — the "Nanti saja" state is kept in `sessionStorage`, so it stays out of the way for the rest of the session and re-appears on the next login). The modal adds a number directly via `POST /api/account/whatsapp-numbers` and refreshes the number list in Account Settings.
+- All example/placeholder numbers in the UI, documentation, and `.env.example` use the fictional number `08123456789` — no personal numbers are hardcoded in the repository.
+- Numbers are normalized to the `628xxxxxxxxxx` format (from `08…`, `+62…`, `8…`, `0062…`, or a `@s.whatsapp.net` JID) with length validation and duplicate rejection across accounts.
+- Numbers owned by an **Admin** account are entitled to every company on the WhatsApp Bot (including `/newcompany`, `/newcategory`, `/newfolder`); numbers owned by a Regular User inherit that user's `user_company_access` list.
+- The Admin's primary number (optional) is read from `.env` `PRIMARY_WHATSAPP_NUMBER`; when set, that number is seeded once, idempotently, as the Admin's default number and as a whitelist entry for the primary company.
 
-### 11. Whitelist WhatsApp per Perusahaan
+### 11. WhatsApp Whitelist per Company
 
-- Halaman **Pengaturan → Whitelist WhatsApp** (khusus Admin): pilih perusahaan, tambahkan nomor yang diizinkan, beri label, dan hapus entri.
-- Bot menentukan izin setiap pesan masuk dari kombinasi **whitelist per perusahaan** dan **kepemilikan nomor pada akun dashboard**.
-- Nomor di luar whitelist menerima balasan sopan dan file yang dikirim **tidak disimpan**; percobaan tersebut tetap tercatat di riwayat chat agar dapat diaudit Admin.
-- Perusahaan dengan whitelist ketat hanya dapat diakses nomor yang terdaftar pada entri perusahaan tersebut.
+- **Settings → WhatsApp Whitelist** page (Admin only): pick a company, add allowed numbers, label them, and remove entries.
+- For every incoming message the bot determines permission from a combination of the **per-company whitelist** and **number ownership on dashboard accounts**.
+- Numbers outside the whitelist receive a polite reply and the files they send are **not stored**; those attempts are still recorded in the chat history so the Admin can audit them.
+- Companies with a strict whitelist are only accessible to numbers registered on that company's entries.
 
-### 12. Hierarki Multi-Perusahaan
+### 12. Multi-Company Hierarchy
 
-- **Perusahaan → Kategori → Subfolder (tanpa batas kedalaman) → File** dengan path fisik `storage/{company_slug}/{category_slug}/{subfolder...}/{filename}`.
-- Setiap node folder menyimpan `company_id` (denormalisasi untuk query cepat), `parent_id` (self-referencing), dan `sort_order` (urutan kustom hasil drag & drop).
-- Path fisik mengikuti seluruh rantai induk: `storage/{company_slug}/{slug_level_1}/{slug_level_2}/.../{filename}`, dengan validasi anti path-traversal di setiap operasi (buat, rename, pindah, upload, unduh, hapus).
-- Seeder menyiapkan 2 perusahaan default: **PT. Ayalna Inovasi Group** dan **PT. Ayalna Inovasi Development**.
-- Path tampilan & pesan bot memakai nama asli: `/{Perusahaan}/{Kategori}/{Subfolder}/{NamaFile}`.
+- **Company → Category → Subfolder (unlimited depth) → File** with the physical path `storage/{company_slug}/{category_slug}/{subfolder...}/{filename}`.
+- Every folder node stores `company_id` (denormalized for fast queries), `parent_id` (self-referencing), and `sort_order` (custom order produced by drag & drop).
+- The physical path follows the entire parent chain: `storage/{company_slug}/{slug_level_1}/{slug_level_2}/.../{filename}`, with anti path-traversal validation on every operation (create, rename, move, upload, download, delete).
+- The seeder prepares 2 default companies: **PT. Ayalna Inovasi Group** and **PT. Ayalna Inovasi Development**.
+- Display paths & bot messages use the real names: `/{Company}/{Category}/{Subfolder}/{FileName}`.
 
 ---
 
-## Arsitektur Sistem
+## System Architecture
 
 ```
 Browser — localhost:8888
   React 19 (Vite, JSX) · Tailwind CSS v4 · Lucide · Recharts · Socket.IO
-        │ REST /api (proxy Vite)                     │ WebSocket /socket.io
+        │ REST /api (Vite proxy)                     │ WebSocket /socket.io
         ▼                                            ▼
 Backend — localhost:3333
   Fastify 5 · @fastify/{jwt,cookie,cors,multipart,rate-limit}
@@ -179,73 +181,73 @@ Backend — localhost:3333
         │ mysql2 pool              │ HTTP + X-Service-Key      │ Baileys (QR)
         ▼                          ▼                           ▼
    MySQL 8/9 (db: warsip)    Python :4444                WhatsApp Web
-   12 tabel InnoDB           FastAPI · PyMuPDF · Pillow   (scan QR dari ponsel)
+   12 InnoDB tables          FastAPI · PyMuPDF · Pillow   (scan QR from your phone)
         │                          │
         └────────────┬─────────────┘
                      ▼
    storage/ (local filesystem)
-   ├── <company_slug>/<category_slug>/<Folder>/.../<file>   arsip fisik, sinkron dengan DB
-   ├── .thumbnails/<uuid>.jpg           thumbnail JPEG
-   └── .inbox/                          file sementara (upload / WA)
+   ├── <company_slug>/<category_slug>/<Folder>/.../<file>   physical archive, in sync with DB
+   ├── .thumbnails/<uuid>.jpg           JPEG thumbnails
+   └── .inbox/                          temporary files (upload / WA)
 ```
 
-**Alur pengarsipan (dashboard maupun WhatsApp):**
+**Archiving flow (dashboard and WhatsApp):**
 
-1. File masuk ke `storage/.inbox/` sebagai file sementara.
-2. Backend memvalidasi tujuan (perusahaan → kategori → folder), sanitasi nama, dan memindahkan file ke `storage/{company_slug}/{category_slug}/...`.
-3. Microservice Python mengekstrak metadata (ukuran, MIME, dimensi, jumlah halaman, cuplikan teks) dan membuat thumbnail JPEG.
-4. MySQL mencatat metadata (`files`), aktivitas (`activities`), dan riwayat chat WhatsApp (`whatsapp_messages` — pesan masuk **dan** balasan bot).
-5. Socket.IO menyiarkan `archive:updated` / `whatsapp:message` → dashboard dan chat terbarui tanpa refresh.
+1. An incoming file lands in `storage/.inbox/` as a temporary file.
+2. The backend validates the destination (company → category → folder), sanitizes the name, and moves the file to `storage/{company_slug}/{category_slug}/...`.
+3. The Python microservice extracts metadata (size, MIME, dimensions, page count, text excerpt) and generates a JPEG thumbnail.
+4. MySQL records the metadata (`files`), activity (`activities`), and WhatsApp chat history (`whatsapp_messages` — incoming messages **and** bot replies).
+5. Socket.IO broadcasts `archive:updated` / `whatsapp:message` → the dashboard and chat update without a refresh.
 
-**Path hierarki tidak disimpan ganda di database.** Path diturunkan dari relasi `companies` + `categories` + `folders (parent_id)` — nama folder fisik memakai `slug` perusahaan & kategori, sedangkan path tampilan memakai nama asli. Rename/move cukup memperbarui nama/parent dan seluruh `relative_path` turunannya. Setiap level folder bisa bersarang **tanpa batas** (`parent_id` menunjuk dirinya sendiri) dan `GET /api/tree` menyusun pohon JSON rekursif (`children: [...]` + `files`) dari satu query efisien, terurut `sort_order ASC, id ASC` di setiap level.
+**The hierarchy path is not stored twice in the database.** The path is derived from the `companies` + `categories` + `folders (parent_id)` relations — physical folder names use the company & category `slug`, while display paths use the real names. A rename/move only updates the name/parent and every descendant's `relative_path`. Every folder level can nest **without limit** (`parent_id` points to itself) and `GET /api/tree` builds a recursive JSON tree (`children: [...]` + `files`) from a single efficient query, ordered by `sort_order ASC, id ASC` at every level.
 
-### Skema Database
+### Database Schema
 
-| Tabel | Fungsi |
+| Table | Purpose |
 |---|---|
-| `companies` | Perusahaan (level teratas arsip): nama, slug folder fisik, nama singkat, deskripsi, status aktif, `sort_order` |
-| `categories` | Kategori di bawah perusahaan (`company_id`), dengan `slug` folder fisik, `sort_order`, dan `parent_id` (self-reference); unik per perusahaan |
-| `folders` | Folder & subfolder bertingkat **tanpa batas kedalaman** (`parent_id` NULL = root kategori), `company_id` (denormalisasi), `sort_order` untuk urutan antar saudara |
-| `files` | Metadata file: uuid, `company_id`, path relatif, MIME, kind, ukuran, checksum, dimensi, halaman, thumbnail, excerpt, `meta` JSON, sumber, pengirim WA |
-| `activities` | Jejak aktivitas untuk feed dashboard |
-| `whatsapp_chats` | Daftar percakapan WhatsApp (jid unik, nomor, nama kontak, `last_message`, `last_message_at`, `unread_count`) |
-| `whatsapp_messages` | Riwayat pesan permanen: `sender_type` (user/bot/system), `message_type`, `body`, `file_name`/`file_size`/`mime_type`, `archived_file_id` → `files`, `wa_message_id` unik (anti-duplikat), `timestamp` |
-| `settings` | Key-value: nama bot, pesan sambutan, timeout sesi, batas ukuran file |
-| `users` | Akun dashboard multi-user: `username`, `password_hash` (bcrypt), `full_name`, `role` (`admin` / `user`), `whatsapp_number`, `is_active` |
-| `user_company_access` | Pemetaan RBAC: `(user_id, company_id)` unik — perusahaan yang boleh diakses tiap User Biasa (`role = 'admin'` tidak memakai tabel ini) |
-| `company_whatsapp_whitelist` | Whitelist nomor WhatsApp per perusahaan (`company_id`, `phone_number` unik, `label`) — menentukan akses bot |
-| `user_whatsapp_numbers` | Multi-nomor WhatsApp per akun (maks. 5 nomor/user) dengan `label` dan penanda `is_default` |
+| `companies` | Companies (top level of the archive): name, physical folder slug, short name, description, active status, `sort_order` |
+| `categories` | Categories under a company (`company_id`), with a physical folder `slug`, `sort_order`, and `parent_id` (self-reference); unique per company |
+| `folders` | Folders & subfolders nested **without depth limit** (`parent_id` NULL = category root), `company_id` (denormalized), `sort_order` for ordering among siblings |
+| `files` | File metadata: uuid, `company_id`, relative path, MIME, kind, size, checksum, dimensions, pages, thumbnail, excerpt, `meta` JSON, source, WA sender |
+| `activities` | Activity trail for the dashboard feed |
+| `whatsapp_chats` | WhatsApp conversation list (unique jid, number, contact name, `last_message`, `last_message_at`, `unread_count`) |
+| `whatsapp_messages` | Permanent message history: `sender_type` (user/bot/system), `message_type`, `body`, `file_name`/`file_size`/`mime_type`, `archived_file_id` → `files`, `wa_message_id` unique (anti-duplicate), `timestamp` |
+| `settings` | Key-value: bot name, welcome message, session timeout, file size limit |
+| `users` | Multi-user dashboard accounts: `username`, `password_hash` (bcrypt), `full_name`, `role` (`admin` / `user`), `whatsapp_number`, `is_active` |
+| `user_company_access` | RBAC mapping: unique `(user_id, company_id)` — the companies each Regular User may access (`role = 'admin'` does not use this table) |
+| `company_whatsapp_whitelist` | Per-company WhatsApp number whitelist (`company_id`, unique `phone_number`, `label`) — determines bot access |
+| `user_whatsapp_numbers` | Multi-number WhatsApp per account (max. 5 numbers/user) with `label` and an `is_default` flag |
 
-> **Riwayat chat WhatsApp persisten di MySQL.** Setiap pesan masuk (`messages.upsert`) dan setiap balasan bot disimpan ke `whatsapp_chats` / `whatsapp_messages` secara real-time — memori RAM hanya dipakai untuk sesi interaktif bot. Halaman `/whatsapp` selalu memuat ulang daftar chat + isi pesan dari database (`GET /api/whatsapp/chats`, `GET /api/whatsapp/chats/:chatId/messages`), sehingga **refresh browser, restart backend/frontend, atau update kode tidak pernah menghapus riwayat**. `database/schema.sql` bersifat idempoten (`CREATE TABLE IF NOT EXISTS`, tanpa `DROP TABLE`), dan `npm run migrate` menyiapkan tabel/indeks sekaligus menyalin data lama `wa_chats`/`wa_messages` tanpa menghapus apa pun.
+> **WhatsApp chat history is persistent in MySQL.** Every incoming message (`messages.upsert`) and every bot reply is written to `whatsapp_chats` / `whatsapp_messages` in real time — RAM is used only for interactive bot sessions. The `/whatsapp` page always reloads the chat list + messages from the database (`GET /api/whatsapp/chats`, `GET /api/whatsapp/chats/:chatId/messages`), so **refreshing the browser, restarting the backend/frontend, or updating the code never wipes history**. `database/schema.sql` is idempotent (`CREATE TABLE IF NOT EXISTS`, no `DROP TABLE`), and `npm run migrate` prepares the tables/indexes while copying legacy `wa_chats`/`wa_messages` data without deleting anything.
 
 ---
 
-## Perintah Bot WhatsApp
+## WhatsApp Bot Commands
 
-Kirim file apa pun (PDF, DOCX, XLSX, PPTX, gambar, video, audio, ZIP) ke nomor bot. Bot memandu 3 langkah: pilih **perusahaan**, pilih **kategori/subfolder**, lalu tentukan **nama file**.
+Send any file (PDF, DOCX, XLSX, PPTX, image, video, audio, ZIP) to the bot's number. The bot guides you through 3 steps: choose a **company**, choose a **category/subfolder**, then set the **file name**.
 
-| Perintah | Fungsi |
+| Command | Function |
 |---|---|
-| `/newcompany <Nama Perusahaan>` | Membuat perusahaan baru (database + folder server `storage/{slug}`) |
-| `/newcategory <Perusahaan>/<NamaKategori>` | Membuat kategori baru di bawah perusahaan (mis. `/newcategory PT. Ayalna Inovasi Group/Keuangan`) |
-| `/newfolder <Kategori>/<Subfolder>[/<Subfolder>…]` | Membuat subfolder bertingkat tanpa batas; rantai induk yang belum ada dibuat otomatis (mis. `/newfolder Keuangan/2026/Q4/Desember`) |
-| `/newfolder <Perusahaan>/<Kategori>/<Subfolder>[/…]` | Bentuk lengkap dengan nama perusahaan (mis. `/newfolder PT. Ayalna Inovasi Group/Keuangan/2026/Pajak`) |
-| `/cari <nama file>` | Mencari file arsip berdasarkan potongan nama (mis. `/cari laporan`) |
-| `/cari <nama> <jenis>` | Nama + jenis file (mis. `/cari laporan pdf`, `/cari kontrak \| docx`, `/cari invoice type:pdf`, `/cari desain ext:png`) |
-| `/cari <jenis>` | Jenis file saja (mis. `/cari pdf`, `/cari gambar`) |
-| `/cari ... company:<nama>` | Mempersempit hasil ke perusahaan tertentu (mis. `/cari laporan pdf company:ayalna`) |
-| `/search`, `/find` | Alias perintah `/cari` |
-| `/batal` | Menutup hasil pencarian / membatalkan sesi arsip yang sedang berjalan |
-| `/folders` | Menampilkan struktur pohon rekursif lengkap mulai dari level perusahaan → kategori → subfolder (garis `├──`, `└──`, `│`) |
-| `/companies` | Menampilkan daftar perusahaan bernomor (hanya yang boleh diakses nomor pengirim) |
-| `/help` | Panduan singkat |
-| `/cancel` | Membatalkan sesi arsip yang sedang berjalan (atau balas `batal`) |
+| `/newcompany <Company Name>` | Creates a new company (database + server folder `storage/{slug}`) |
+| `/newcategory <Company>/<Category Name>` | Creates a new category under a company (e.g. `/newcategory PT. Ayalna Inovasi Group/Keuangan`) |
+| `/newfolder <Category>/<Subfolder>[/<Subfolder>…]` | Creates unlimited nested subfolders; missing parent chains are created automatically (e.g. `/newfolder Keuangan/2026/Q4/Desember`) |
+| `/newfolder <Company>/<Category>/<Subfolder>[/…]` | Full form with a company name (e.g. `/newfolder PT. Ayalna Inovasi Group/Keuangan/2026/Pajak`) |
+| `/cari <file name>` | Searches archive files by name fragment (e.g. `/cari laporan`) |
+| `/cari <name> <type>` | Name + file type (e.g. `/cari laporan pdf`, `/cari kontrak \| docx`, `/cari invoice type:pdf`, `/cari desain ext:png`) |
+| `/cari <type>` | File type only (e.g. `/cari pdf`, `/cari gambar`) |
+| `/cari ... company:<name>` | Narrows results to a specific company (e.g. `/cari laporan pdf company:ayalna`) |
+| `/search`, `/find` | Aliases for `/cari` |
+| `/batal` | Closes search results / cancels the archiving session in progress |
+| `/folders` | Prints the complete recursive tree starting from company → category → subfolder (with `├──`, `└──`, `│` lines) |
+| `/companies` | Lists numbered companies (only those the sender's number may access) |
+| `/help` | Short usage guide |
+| `/cancel` | Cancels the archiving session in progress (or reply `batal`) |
 
-> **Akses bot berbasis nomor.** Setiap pesan masuk diperiksa terhadap whitelist perusahaan (`company_whatsapp_whitelist`) dan nomor milik akun dashboard (`user_whatsapp_numbers`), dibaca langsung dari MySQL pada setiap pesan (tanpa cache) sehingga nomor yang baru ditambahkan di **Pengaturan Akun** langsung dikenali tanpa restart. Nomor yang belum terdaftar menerima balasan sopan dan file yang dikirim tidak disimpan. Perintah `/newcompany`, `/newcategory`, dan `/newfolder` hanya untuk nomor milik akun **Admin**; nomor User Biasa hanya melihat perusahaan yang ditugaskan padanya.
+> **Number-based bot access.** Every incoming message is checked against the per-company whitelist (`company_whatsapp_whitelist`) and the numbers owned by dashboard accounts (`user_whatsapp_numbers`), read straight from MySQL on every message (no cache), so a number added in **Account Settings** is recognized immediately without a restart. Numbers that are not registered receive a polite reply and the files they send are not stored. The `/newcompany`, `/newcategory`, and `/newfolder` commands are reserved for numbers owned by an **Admin** account; Regular User numbers only see the companies assigned to them.
 >
-> **Dukungan JID LID.** WhatsApp kini mengalamatkan chat 1:1 memakai identitas tertaut (`…@lid`) yang tidak memuat nomor telepon. Bot meresolusi nomor pengirim dari JID telepon (`remoteJidAlt`/`remoteJid`), lalu dari pemetaan LID → nomor milik Baileys (`auth_info/lid-mapping-*`), lalu dari nomor yang tersimpan pada room percakapan — sehingga nomor yang sudah terdaftar tetap dikenali pada semua format JID.
+> **JID LID support.** WhatsApp now addresses 1:1 chats using a linked identity (`…@lid`) that contains no phone number. The bot resolves the sender's number from the phone JID (`remoteJidAlt`/`remoteJid`), then from Baileys' LID → number mapping (`auth_info/lid-mapping-*`), and finally from the number stored on the conversation room — so registered numbers are still recognized in every JID format.
 
-Contoh alur interaktif:
+Interactive flow example:
 
 ```
 User  : [mengirim file Laporan.pdf]
@@ -273,7 +275,7 @@ Bot   : File berhasil diarsipkan.
         Ukuran     : 132,4 KB
 ```
 
-Contoh pencarian & kirim ulang file dari chat:
+Search & re-send example:
 
 ```
 User  : /cari laporan pdf
@@ -293,31 +295,32 @@ User  : 1
 Bot   : [mengirim ulang Laporan_Keuangan_Desember.pdf + caption lokasi file]
 ```
 
-Jenis file yang dikenali: `pdf`, `doc`, `docx`, `xls`, `xlsx`, `ppt`, `pptx`, `txt`, `zip`, `rar`, `jpg`, `jpeg`, `png`, `webp`, `mp4`, `mov`, serta alias `gambar`/`image`/`foto`, `dokumen`/`document`, `excel`, `word`, `video`, `audio`, `arsip`. Hasil dibatasi 10 terbaru per balasan (total tetap disebutkan), dan hasil pencarian berlaku ± 3 menit.
+Recognized file types: `pdf`, `doc`, `docx`, `xls`, `xlsx`, `ppt`, `pptx`, `txt`, `zip`, `rar`, `jpg`, `jpeg`, `png`, `webp`, `mp4`, `mov`, plus the aliases `gambar`/`image`/`foto`, `dokumen`/`document`, `excel`, `word`, `video`, `audio`, `arsip`. Results are capped at the 10 most recent per reply (the total is still reported), and search results stay valid for ± 3 minutes.
 
-- Balasan perusahaan menerima nomor (`1`), nama lengkap, slug, atau nama singkat.
-- Balasan folder menerima **nomor kategori** (`1`), **nomor subfolder** (`1/1`), **nama folder** (`Keuangan/2026`), atau kombinasi keduanya.
-- Jika user tidak membalas dalam `session_timeout_seconds` (default 60 detik) atau membalas `skip` / `-`, file disimpan dengan **nama asli**.
-- Jika user tidak memilih perusahaan/folder sampai timeout, sesi dibatalkan dan file sementara dihapus.
-- File melebihi `max_file_size_mb` (default 50 MB) ditolak dengan pesan yang jelas.
-- Mengirim file baru saat ada sesi tertunda otomatis menggantikan sesi lama.
+- A company reply accepts a number (`1`), the full name, the slug, or the short name.
+- A folder reply accepts a **category number** (`1`), a **subfolder number** (`1/1`), a **folder name** (`Keuangan/2026`), or a combination of both.
+- If the user does not reply within `session_timeout_seconds` (default 60 seconds) or replies `skip` / `-`, the file is stored under its **original name**.
+- If the user does not pick a company/folder before the timeout, the session is cancelled and the temporary file is deleted.
+- Files larger than `max_file_size_mb` (default 50 MB) are rejected with a clear message.
+- Sending a new file while a session is pending automatically replaces the old session.
 
 ---
 
-## Prasyarat
+## Prerequisites
 
-| Komponen | Versi disarankan | Catatan |
+| Component | Recommended version | Notes |
 |---|---|---|
-| Node.js | ≥ 20 (diuji di 25) | npm ≥ 10 |
-| Python | ≥ 3.11 (diuji di 3.14) | `python3 -m venv` tersedia |
-| MySQL | 8.x / 9.x | charset `utf8mb4` |
-| Git | terbaru | untuk clone |
+| Node.js | ≥ 20 (tested on 25) | npm ≥ 10 |
+| Python | ≥ 3.11 (tested on 3.14) | `python3 -m venv` available |
+| MySQL | 8.x / 9.x | `utf8mb4` charset |
+| Git | latest | for cloning |
 
-Font **Lexend** dimuat via Google Fonts (`<link>` di `index.html`); **JetBrains Mono** (khusus garis pohon) via `@fontsource-variable` (tanpa CDN untuk mono).
+The **Lexend** font is loaded via Google Fonts (`<link>` in `index.html`); **JetBrains Mono**
+(for tree lines only) comes from `@fontsource-variable` (no CDN for the mono font).
 
 ---
 
-## Instalasi
+## Installation
 
 ### 1. Clone
 
@@ -326,293 +329,299 @@ git clone https://github.com/alifibn/WArsip.git
 cd WArsip
 ```
 
-### 2. Siapkan MySQL
+### 2. Prepare MySQL
 
 ```bash
-# macOS (Homebrew) — jika belum berjalan
+# macOS (Homebrew) — if MySQL is not running yet
 brew services start mysql
 
-# Buat database + seluruh tabel
+# Create the database + all tables
 mysql -u root -p < database/schema.sql
 ```
 
-Skema membuat database `warsip` (utf8mb4) dan 12 tabel: `companies`, `categories`, `folders`, `files`, `activities`, `whatsapp_chats`, `whatsapp_messages`, `settings`, `users`, `user_company_access`, `company_whatsapp_whitelist`, `user_whatsapp_numbers`. Skrip ini **idempoten** (tanpa `DROP TABLE`) sehingga aman diimpor ulang saat update kode — data arsip, akun, & riwayat chat tidak hilang.
+The schema creates the `warsip` database (utf8mb4) and 12 tables: `companies`,
+`categories`, `folders`, `files`, `activities`, `whatsapp_chats`, `whatsapp_messages`,
+`settings`, `users`, `user_company_access`, `company_whatsapp_whitelist`,
+`user_whatsapp_numbers`. The script is **idempotent** (no `DROP TABLE`), so it is safe to
+re-import after a code update — archive data, accounts, & chat history are preserved.
 
-> Untuk database lama (tabel `wa_chats`/`wa_messages`) jalankan `cd backend && npm run migrate` — tabel baru dibuat dan seluruh riwayat lama disalin tanpa menghapus data.
+> For older databases (legacy `wa_chats`/`wa_messages` tables) run `cd backend && npm run migrate` — the new tables are created and all legacy history is copied without deleting data.
 
-### 3. Microservice Python (port 4444)
+### 3. Python Microservice (port 4444)
 
 ```bash
 cd python-service
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
-cp .env.example .env            # samakan PYTHON_SERVICE_KEY dengan backend
+cp .env.example .env            # match PYTHON_SERVICE_KEY with the backend
 uvicorn app.main:app --host 127.0.0.1 --port 4444
 ```
 
-Cek: `curl http://127.0.0.1:4444/health`
+Check: `curl http://127.0.0.1:4444/health`
 
 ### 4. Backend Node.js (port 3333)
 
 ```bash
-# terminal baru
+# new terminal
 cd backend
-cp .env.example .env            # isi ADMIN_PASSWORD, JWT_SECRET, kredensial MySQL, service key
+cp .env.example .env            # fill in ADMIN_PASSWORD, JWT_SECRET, MySQL credentials, service key
 npm install
-npm run seed                    # disarankan: data dummy + file fisik + thumbnail
-npm run migrate                 # jamin tabel riwayat chat + migrasi wa_* → whatsapp_* (aman diulang)
-npm run verify:whatsapp         # uji persistensi & deduplikasi riwayat chat (tanpa scan QR)
-npm run verify:search           # uji perintah /cari, kirim ulang file & persistensinya (tanpa scan QR)
-npm run verify:access           # uji RBAC, whitelist WhatsApp & multi-nomor akun (read-only)
-npm run verify:wa-lid           # uji akses bot untuk pengirim ber-JID LID (regresi whitelist)
+npm run seed                    # recommended: dummy data + physical files + thumbnails
+npm run migrate                 # ensure chat history tables + migrate wa_* → whatsapp_* (safe to re-run)
+npm run verify:whatsapp         # test chat history persistence & deduplication (no QR scan needed)
+npm run verify:search           # test /cari, file re-send & their persistence (no QR scan needed)
+npm run verify:access           # test RBAC, WhatsApp whitelist & multi-number accounts (read-only)
+npm run verify:wa-lid           # test bot access for LID JID senders (whitelist regression)
 npm run dev                     # http://127.0.0.1:3333
 ```
 
-Cek: `curl http://127.0.0.1:3333/api/health`
+Check: `curl http://127.0.0.1:3333/api/health`
 
-> `npm run seed` memerlukan microservice Python aktif agar thumbnail & metadata terbentuk. Tanpa Python service, seeder tetap berjalan dengan metadata dasar (tanpa thumbnail).
+> `npm run seed` requires the Python microservice to be running so thumbnails & metadata can be generated. Without the Python service the seeder still runs with basic metadata (no thumbnails).
 
-### Import massal (opsional)
+### Bulk import (optional)
 
-Untuk mendaftarkan banyak file yang **sudah** tersalin ke `storage/{company_slug}/{category_slug}/…` (mis. hasil satu kali `rsync` arsip perusahaan), gunakan manifest JSON + script berikut — idempoten, tidak pernah menghapus data:
+To register many files that are **already** copied into `storage/{company_slug}/{category_slug}/…` (for example after a one-off `rsync` of a company archive), use a JSON manifest plus the following script — idempotent, never deletes data:
 
 ```bash
 cd backend
-node src/scripts/importBulkArchive.js --manifest=/path/bulk-import-manifest.json            # catat ke MySQL
-node src/scripts/importBulkArchive.js --manifest=/path/bulk-import-manifest.json --dry-run  # uji tanpa menulis
-# opsi: --concurrency=3  --skip-thumbnails  --max-python-bytes=20971520  --limit=50
+node src/scripts/importBulkArchive.js --manifest=/path/bulk-import-manifest.json            # record into MySQL
+node src/scripts/importBulkArchive.js --manifest=/path/bulk-import-manifest.json --dry-run  # test without writing
+# options: --concurrency=3  --skip-thumbnails  --max-python-bytes=20971520  --limit=50
 ```
 
-Script membuat perusahaan/kategori yang belum ada, memanggil microservice Python untuk metadata + thumbnail, dan melewati file yang sudah tercatat (`inserted=0 skipped=N` saat diulang).
+The script creates companies/categories that do not exist yet, calls the Python microservice for metadata + thumbnails, and skips files that are already recorded (`inserted=0 skipped=N` when re-run).
 
-Untuk produksi: `NODE_ENV=production npm start`, dan buat hash password admin:
+For production: `NODE_ENV=production npm start`, and generate an admin password hash:
 
 ```bash
-npm run hash-password -- "password-anda"
-# salin hasilnya ke ADMIN_PASSWORD_HASH di backend/.env
+npm run hash-password -- "your-password"
+# copy the result into ADMIN_PASSWORD_HASH in backend/.env
 ```
 
 ### 5. Frontend React (port 8888)
 
 ```bash
-# terminal baru
+# new terminal
 cd frontend
-cp .env.example .env            # opsional untuk lokal
+cp .env.example .env            # optional for local development
 npm install
 npm run dev                     # http://localhost:8888
 ```
 
-Login dengan `ADMIN_USERNAME` / `ADMIN_PASSWORD` dari `backend/.env` (nilai awal). Setelah login pertama, akun aktif tersimpan di tabel `users` (MySQL) — password dapat diganti dari **menu profil pojok kanan atas → Pengaturan Akun** tanpa restart server. Akun User Biasa dibuat oleh Admin melalui **Pengaturan → Manajemen User**; keduanya memakai halaman login yang sama.
+Log in with `ADMIN_USERNAME` / `ADMIN_PASSWORD` from `backend/.env` (bootstrap values). After the first login the active account is stored in the `users` table (MySQL) — the password can be changed from the **top-right profile menu → Account Settings** without restarting the server. Regular User accounts are created by an Admin through **Settings → User Management**; both roles use the same login page.
 
-Vite mem-proxy `/api` dan `/socket.io` ke `http://127.0.0.1:3333`, sehingga frontend tidak perlu mengetahui port backend.
+Vite proxies `/api` and `/socket.io` to `http://127.0.0.1:3333`, so the frontend never needs to know the backend port.
 
-Build produksi: `npm run build` (hasil di `frontend/dist`).
+Production build: `npm run build` (output in `frontend/dist`).
 
 ---
 
-## Konfigurasi `.env`
+## `.env` Configuration
 
 ### `backend/.env`
 
-| Variabel | Default | Keterangan |
+| Variable | Default | Description |
 |---|---|---|
-| `HOST` / `PORT` | `127.0.0.1` / `3333` | Alamat backend |
-| `CLIENT_ORIGIN` | `http://localhost:8888` | Origin yang diizinkan CORS |
-| `ADMIN_USERNAME` | `admin` | Username admin awal (bootstrap tabel `users`, dipakai saat pembuatan akun admin pertama) |
-| `ADMIN_PASSWORD` | — | Password awal admin — di-hash bcrypt dan disalin ke tabel `users` saat tabel masih kosong |
-| `ADMIN_PASSWORD_HASH` | — | Opsional; hash bcrypt awal — jika diisi menggantikan `ADMIN_PASSWORD` saat bootstrap |
-| `PRIMARY_WHATSAPP_NUMBER` | — | Opsional. Nomor utama Admin (Super Admin bot + whitelist default perusahaan utama). Sengaja tidak di-hardcode di repo; isi nomor Anda sendiri di `.env`. Biarkan kosong untuk menonaktifkan fitur khusus ini |
-| `JWT_SECRET` | — | Wajib ≥ 32 karakter saat `NODE_ENV=production` |
-| `JWT_EXPIRES_IN` | `7d` | Masa berlaku sesi |
-| `COOKIE_SECURE` | `false` | Set `true` bila diakses via HTTPS |
-| `DB_HOST` / `DB_PORT` / `DB_USER` / `DB_PASSWORD` / `DB_NAME` | `127.0.0.1` / `3306` / `root` / *(kosong)* / `warsip` | Koneksi MySQL |
-| `PYTHON_SERVICE_URL` | `http://127.0.0.1:4444` | Alamat microservice Python |
-| `PYTHON_SERVICE_KEY` | — | Harus sama dengan `python-service/.env` |
-| `STORAGE_ROOT` | `../storage` | Relatif terhadap `backend/` |
-| `WHATSAPP_AUTH_DIR` | `./auth_info` | Folder sesi Baileys (gitignored) |
-| `BOT_MAX_FILE_SIZE_MB` / `BOT_SESSION_TIMEOUT_SECONDS` | `50` / `60` | Nilai awal bot (dapat diubah dari halaman Pengaturan) |
+| `HOST` / `PORT` | `127.0.0.1` / `3333` | Backend address |
+| `CLIENT_ORIGIN` | `http://localhost:8888` | Origin allowed by CORS |
+| `ADMIN_USERNAME` | `admin` | Initial admin username (bootstrap for the `users` table, used when creating the first admin account) |
+| `ADMIN_PASSWORD` | — | Initial admin password — bcrypt-hashed and copied into the `users` table while the table is empty |
+| `ADMIN_PASSWORD_HASH` | — | Optional; initial bcrypt hash — when set it replaces `ADMIN_PASSWORD` during bootstrap |
+| `PRIMARY_WHATSAPP_NUMBER` | — | Optional. Admin's primary number (bot Super Admin + default whitelist for the primary company). Deliberately not hardcoded in the repo; set your own number in `.env`. Leave empty to disable this special feature |
+| `JWT_SECRET` | — | Required, ≥ 32 characters when `NODE_ENV=production` |
+| `JWT_EXPIRES_IN` | `7d` | Session lifetime |
+| `COOKIE_SECURE` | `false` | Set to `true` when served over HTTPS |
+| `DB_HOST` / `DB_PORT` / `DB_USER` / `DB_PASSWORD` / `DB_NAME` | `127.0.0.1` / `3306` / `root` / *(empty)* / `warsip` | MySQL connection |
+| `PYTHON_SERVICE_URL` | `http://127.0.0.1:4444` | Python microservice address |
+| `PYTHON_SERVICE_KEY` | — | Must match `python-service/.env` |
+| `STORAGE_ROOT` | `../storage` | Relative to `backend/` |
+| `WHATSAPP_AUTH_DIR` | `./auth_info` | Baileys session folder (gitignored) |
+| `BOT_MAX_FILE_SIZE_MB` / `BOT_SESSION_TIMEOUT_SECONDS` | `50` / `60` | Initial bot values (editable from the Settings page) |
 
 ### `python-service/.env`
 
-| Variabel | Default | Keterangan |
+| Variable | Default | Description |
 |---|---|---|
-| `PYTHON_SERVICE_HOST` / `PYTHON_SERVICE_PORT` | `127.0.0.1` / `4444` | Alamat service |
+| `PYTHON_SERVICE_HOST` / `PYTHON_SERVICE_PORT` | `127.0.0.1` / `4444` | Service address |
 | `PYTHON_SERVICE_KEY` | — | Shared key (`X-Service-Key`) |
-| `STORAGE_ROOT` | `../storage` | Root penyimpanan |
-| `THUMBNAIL_MAX_WIDTH` / `THUMBNAIL_QUALITY` | `720` / `82` | Kualitas thumbnail JPEG |
+| `STORAGE_ROOT` | `../storage` | Storage root |
+| `THUMBNAIL_MAX_WIDTH` / `THUMBNAIL_QUALITY` | `720` / `82` | JPEG thumbnail quality |
 
 ### `frontend/.env`
 
-| Variabel | Default | Keterangan |
+| Variable | Default | Description |
 |---|---|---|
-| `VITE_API_BASE_URL` | `/api` | Base path API (memakai proxy Vite) |
-| `VITE_PROXY_TARGET` | `http://127.0.0.1:3333` | Target proxy dev |
-| `VITE_SOCKET_URL` | `window.location.origin` | Opsional; alamat Socket.IO jika tidak lewat proxy |
+| `VITE_API_BASE_URL` | `/api` | API base path (uses the Vite proxy) |
+| `VITE_PROXY_TARGET` | `http://127.0.0.1:3333` | Dev proxy target |
+| `VITE_SOCKET_URL` | `window.location.origin` | Optional; Socket.IO address when not going through the proxy |
 
 ---
 
-## Data Dummy (Seeder)
+## Dummy Data (Seeder)
 
-`backend/src/db/seed.js` membuat data realistis agar dashboard langsung "hidup" setelah clone:
+`backend/src/db/seed.js` creates realistic data so the dashboard feels "alive" right after cloning:
 
-- **2 perusahaan default**:
-  1. **PT. Ayalna Inovasi Group** — 5 kategori (Keuangan, HR & Legal, Proyek, Desain & Media, Dokumen Pribadi), 16 folder, 66 file.
-  2. **PT. Ayalna Inovasi Development** — 5 kategori (Keuangan, Legal & Kontrak, Produk & Teknologi, Desain & Media, SDM), 18 folder, 47 file.
-- Total **10 kategori**, **34 folder/subfolder**, **113 file dummy** tersebar pada 12 bulan terakhir: PDF multi-halaman, DOCX, XLSX, PPTX, ZIP, CSV, JSON, MD, dan 19 gambar abstrak PNG — semuanya **file fisik nyata** di `storage/{company_slug}/{category_slug}/...` dengan checksum, metadata, dan thumbnail JPEG hasil microservice Python.
-- **2 chat WhatsApp demo** (Rina Kusuma, Dimas Pratama) berisi riwayat file terarsip, percakapan `/folders`, dan balasan bot.
-- **± 115 aktivitas** (upload dashboard & WhatsApp) untuk feed "Aktivitas Terbaru".
-- Pengaturan bot default dan akun admin di tabel `users` (bootstrap dari `.env`), lengkap dengan nomor WhatsApp utama Admin di `user_whatsapp_numbers` serta whitelist default perusahaan utama di `company_whatsapp_whitelist` (keduanya idempoten).
+- **2 default companies**:
+  1. **PT. Ayalna Inovasi Group** — 5 categories (Keuangan, HR & Legal, Proyek, Desain & Media, Dokumen Pribadi), 16 folders, 66 files.
+  2. **PT. Ayalna Inovasi Development** — 5 categories (Keuangan, Legal & Kontrak, Produk & Teknologi, Desain & Media, SDM), 18 folders, 47 files.
+- A total of **10 categories**, **34 folders/subfolders**, and **113 dummy files** spread across the last 12 months: multi-page PDFs, DOCX, XLSX, PPTX, ZIP, CSV, JSON, MD, and 19 abstract PNG images — all **real physical files** under `storage/{company_slug}/{category_slug}/...` with checksums, metadata, and JPEG thumbnails generated by the Python microservice.
+- **2 demo WhatsApp chats** (Rina Kusuma, Dimas Pratama) containing archived-file history, `/folders` conversations, and bot replies.
+- **± 115 activities** (dashboard & WhatsApp uploads) for the "Recent Activity" feed.
+- Default bot settings and an admin account in the `users` table (bootstrapped from `.env`), complete with the Admin's primary WhatsApp number in `user_whatsapp_numbers` and a default whitelist entry for the primary company in `company_whatsapp_whitelist` (both idempotent).
 
 ```bash
 cd backend
 npm run seed
 ```
 
-> **Perhatian:** seeder mengosongkan (TRUNCATE) tabel arsip **termasuk `users`** dan menghapus isi `storage/` (kecuali `.gitkeep`). Jangan jalankan pada data penting.
+> **Caution:** the seeder empties (TRUNCATE) the archive tables **including `users`** and wipes the contents of `storage/` (except `.gitkeep`). Do not run it against important data.
 >
-> **Riwayat chat WhatsApp TIDAK dihapus oleh seeder.** `whatsapp_chats` & `whatsapp_messages` dikecualikan dari TRUNCATE; bila riwayat sudah ada, contoh percakapan demo dilewati sehingga percakapan asli tetap utuh.
+> **WhatsApp chat history is NOT deleted by the seeder.** `whatsapp_chats` & `whatsapp_messages` are excluded from TRUNCATE; when history already exists, the demo conversations are skipped so real conversations remain intact.
 
 ---
 
-## Struktur Proyek
+## Project Structure
 
 ```
 WArsip/
 ├── backend/                     # Node.js (ESM) — Fastify 5 + Baileys 7
 │   ├── src/
-│   │   ├── config/env.js        # pembacaan & validasi .env
-│   │   ├── db/pool.js           # mysql2 pool + helper query/execute
-│   │   ├── db/migrate.js        # jamin skema riwayat chat + migrasi wa_* (npm run migrate)
-│   │   ├── db/seed.js           # seeder data dummy (npm run seed)
-│   │   ├── db/seedDevData.js    # dataset PT. Ayalna Inovasi Development
-│   │   ├── db/seedContent.js    # generator PNG/PDF/DOCX/XLSX/PPTX/ZIP
-│   │   ├── scripts/verifyWhatsAppHistory.js  # uji persistensi & deduplikasi chat (npm run verify:whatsapp)
-│   │   ├── scripts/verifySearchCommand.js    # uji /cari + kirim ulang file + persistensi (npm run verify:search)
-│   │   ├── scripts/verifyAccessControl.js    # uji RBAC, whitelist WA & multi-nomor akun (npm run verify:access)
-│   │   ├── scripts/verifyWhatsappLidAccess.js  # uji akses bot untuk pengirim JID LID (npm run verify:wa-lid)
-│   │   ├── scripts/importBulkArchive.js      # import massal arsip dari manifest JSON (idempoten, --dry-run)
+│   │   ├── config/env.js        # .env parsing & validation
+│   │   ├── db/pool.js           # mysql2 pool + query/execute helpers
+│   │   ├── db/migrate.js        # ensures chat history schema + wa_* migration (npm run migrate)
+│   │   ├── db/seed.js           # dummy data seeder (npm run seed)
+│   │   ├── db/seedDevData.js    # dataset for PT. Ayalna Inovasi Development
+│   │   ├── db/seedContent.js    # PNG/PDF/DOCX/XLSX/PPTX/ZIP generator
+│   │   ├── scripts/verifyWhatsAppHistory.js  # chat persistence & dedupe test (npm run verify:whatsapp)
+│   │   ├── scripts/verifySearchCommand.js    # /cari + file re-send + persistence test (npm run verify:search)
+│   │   ├── scripts/verifyAccessControl.js    # RBAC, WA whitelist & multi-number test (npm run verify:access)
+│   │   ├── scripts/verifyWhatsappLidAccess.js  # bot access test for LID JID senders (npm run verify:wa-lid)
+│   │   ├── scripts/importBulkArchive.js      # bulk archive import from a JSON manifest (idempotent, --dry-run)
 │   │   ├── plugins/auth.js      # JWT HttpOnly cookie + authenticate + requireAdmin
-│   │   ├── realtime/socket.js   # Socket.IO + autentikasi handshake
+│   │   ├── realtime/socket.js   # Socket.IO + handshake authentication
 │   │   ├── routes/              # auth, account, admin, companies, dashboard,
 │   │   │                        # categories, folders, tree, files, activities,
 │   │   │                        # whatsapp, settings, system
 │   │   ├── services/
-│   │   │   ├── companyService.js     # perusahaan (slug folder fisik, CRUD)
-│   │   │   ├── folderService.js      # kategori & folder (rename/move sinkron disk)
+│   │   │   ├── companyService.js     # companies (physical folder slug, CRUD)
+│   │   │   ├── folderService.js      # categories & folders (rename/move synced with disk)
 │   │   │   ├── fileService.js        # ingest, rename, move, delete
-│   │   │   ├── fileSearchService.js  # pencarian arsip `/cari` (parser + query prepared)
-│   │   │   ├── treeService.js        # pohon perusahaan → kategori → folder → file
-│   │   │   ├── adminAuthService.js   # autentikasi multi-user + ubah password (MySQL + bcrypt)
-│   │   │   ├── accessControlService.js  # RBAC per perusahaan, manajemen user, whitelist & multi-nomor WA
-│   │   │   ├── pythonService.js      # klien microservice Python
+│   │   │   ├── fileSearchService.js  # `/cari` archive search (parser + prepared queries)
+│   │   │   ├── treeService.js        # company → category → folder → file tree
+│   │   │   ├── adminAuthService.js   # multi-user auth + password change (MySQL + bcrypt)
+│   │   │   ├── accessControlService.js  # per-company RBAC, user management, whitelist & multi-number WA
+│   │   │   ├── pythonService.js      # Python microservice client
 │   │   │   ├── settingsService.js · activityService.js
 │   │   │   └── whatsapp/        # waManager (Baileys) · botHandler · botText · waStore
-│   │   ├── utils/               # paths (anti path-traversal) · order · slug · phone (normalisasi WA) · errors · validate
-│   │   └── server.js            # entrypoint Fastify + Socket.IO + WA init
+│   │   ├── utils/               # paths (anti path-traversal) · order · slug · phone (WA normalization) · errors · validate
+│   │   └── server.js            # Fastify + Socket.IO + WA init entrypoint
 │   ├── .env.example
 │   └── package.json
 ├── frontend/                    # React 19 + Vite 8 + Tailwind CSS v4 (JS/JSX)
 │   ├── src/
 │   │   ├── components/
-│   │   │   ├── archive/TreeView.jsx     # pembungkus DnD + pohon arsip interaktif
-│   │   │   ├── archive/FolderTreeNode.jsx  # node pohon REKURSIF (garis ├── └── │, drag handle, preview 2×)
-│   │   │   ├── files/                   # preview, rename, move, picker hierarkis, company switcher
+│   │   │   ├── archive/TreeView.jsx     # DnD wrapper + interactive archive tree
+│   │   │   ├── archive/FolderTreeNode.jsx  # RECURSIVE tree node (├── └── │ lines, drag handle, 2× preview)
+│   │   │   ├── files/                   # preview, rename, move, hierarchical picker, company switcher
 │   │   │   ├── whatsapp/                # ConnectionPanel, ChatWorkspace, MessageBubble
-│   │   │   ├── account/                 # WhatsAppNumbersPanel (maks. 5 nomor) · WhatsAppOnboardingModal (pop-up opsional)
+│   │   │   ├── account/                 # WhatsAppNumbersPanel (max. 5 numbers) · WhatsAppOnboardingModal (optional pop-up)
 │   │   │   ├── settings/                # UserManager, UserFormModal, CredentialsDialog,
-│   │   │   │                            # WhatsAppWhitelistManager, SecurityPanel, dll.
-│   │   │   ├── layout/ProfileMenu.jsx   # menu profil pojok kanan atas (akun + logout)
+│   │   │   │                            # WhatsAppWhitelistManager, SecurityPanel, etc.
+│   │   │   ├── layout/ProfileMenu.jsx   # top-right profile menu (account + logout)
 │   │   │   ├── dashboard/ · media/ · documents/ · ui/
 │   │   ├── context/             # Theme · Toast · Auth · Realtime (Socket.IO)
 │   │   ├── lib/                 # api (axios) · format · hooks · navigation · password
-│   │   │                        # clipboard (copy kredensial) · phone (format & normalisasi) · whatsappOnboarding
-│   │   │                        # treePreferences (localStorage expand/order) · treeOps (operasi pohon murni)
+│   │   │                        # clipboard (credential copy) · phone (format & normalization) · whatsappOnboarding
+│   │   │                        # treePreferences (localStorage expand/order) · treeOps (pure tree operations)
 │   │   ├── pages/               # Login, Dashboard, WhatsApp, Archive, Documents,
 │   │   │                        # Media, Upload, Settings, Account, NotFound
-│   │   ├── index.css            # token tema Neutral Elegance (@theme) + font Lexend
-│   │   └── App.jsx              # router + provider (lazy pages)
+│   │   ├── index.css            # Neutral Elegance theme tokens (@theme) + Lexend font
+│   │   └── App.jsx              # router + providers (lazy pages)
 │   ├── index.html               # Google Fonts Lexend + anti-FOUC theme script
 │   ├── .env.example
-│   └── vite.config.js           # port 8888 + proxy /api & /socket.io
-├── python-service/              # FastAPI — metadata & thumbnail
+│   └── vite.config.js           # port 8888 + /api & /socket.io proxy
+├── python-service/              # FastAPI — metadata & thumbnails
 │   ├── app/main.py              # /health, /api/process
-│   ├── app/processors.py        # gambar · PDF (PyMuPDF) · OOXML · teks · ZIP
+│   ├── app/processors.py        # images · PDF (PyMuPDF) · OOXML · text · ZIP
 │   ├── requirements.txt
 │   └── .env.example
-├── database/schema.sql          # skema MySQL lengkap (12 tabel, idempoten tanpa DROP)
-├── storage/                     # (gitignored) arsip fisik + .thumbnails + .inbox
+├── database/schema.sql          # full MySQL schema (12 tables, idempotent, no DROP)
+├── storage/                     # (gitignored) physical archive + .thumbnails + .inbox
 ├── .gitignore
 ├── LICENSE
 └── README.md
 ```
 
-### Ringkasan REST API
+### REST API Summary
 
-Semua endpoint memerlukan sesi kecuali `GET /api/health` dan `POST /api/auth/login`. Endpoint bertanda **Admin** menolak `role = 'user'` dengan `403`; endpoint data memfilter baris sesuai perusahaan yang diizinkan (scope akses).
+Every endpoint requires a session except `GET /api/health` and `POST /api/auth/login`.
+Endpoints marked **Admin** reject `role = 'user'` with `403`; data endpoints filter rows
+according to the allowed company scope.
 
-| Method & Path | Keterangan |
+| Method & Path | Description |
 |---|---|
-| `GET /api/health` | Health check publik |
-| `POST /api/auth/login` · `POST /api/auth/logout` · `GET /api/auth/me` · `PATCH /api/auth/password` | Login multi-user (admin & user biasa), cek sesi, logout, dan ubah password akun sendiri |
-| `GET/POST /api/account/whatsapp-numbers` · `DELETE /api/account/whatsapp-numbers/:id` | Nomor WhatsApp milik akun sendiri (maks. 5 nomor; unik lintas akun) |
-| `GET/POST /api/admin/users` · `GET/PUT/DELETE /api/admin/users/:id` | **Admin** — manajemen user (role, status aktif, password, checklist `companyIds`, nomor WhatsApp) |
-| `GET/POST /api/admin/whatsapp-whitelist` · `DELETE /api/admin/whatsapp-whitelist/:id` | **Admin** — whitelist nomor WhatsApp per perusahaan (`?companyId=` untuk filter) |
-| `GET/POST /api/companies` · `GET/PATCH/DELETE /api/companies/:id` | CRUD perusahaan (level teratas arsip) |
-| `PUT /api/companies/reorder` | Simpan urutan kustom perusahaan (`{ orderedIds }` atau `{ items: [{ id, sort_order }] }`) |
-| `GET /api/dashboard?companyId=` | Statistik, grafik 12 bulan, distribusi kategori, file & aktivitas terbaru |
-| `GET/POST /api/categories` · `PATCH/DELETE /api/categories/:id` | CRUD kategori (`companyId` wajib saat membuat; filter `?companyId=`) |
-| `PUT /api/categories/reorder` | Simpan urutan kategori dalam satu perusahaan (wajib satu perusahaan) |
-| `GET/POST /api/folders` · `PATCH/DELETE /api/folders/:id` | CRUD folder + pindah (`targetCategoryId`, `targetParentId`, lintas perusahaan; tolak circular reference) |
-| `PUT /api/folders/reorder` | Simpan urutan saudara (siblings) folder/subfolder di level mana pun (`category_id` + `parent_id` wajib sama) |
-| `GET /api/tree?companyId=` | Pohon perusahaan → kategori → folder → file + agregat ukuran |
-| `GET /api/files` | Daftar file (filter `companyId`, `kind`, `categoryId`, `extension`, `from`, `to`, `search`, `sort`, paginasi) |
-| `GET /api/files/:id` · `/download` · `/preview` · `/thumbnail` · `/text` | Detail, unduh, preview inline (Range), thumbnail, cuplikan teks |
-| `POST /api/files/upload` | Upload multipart (`file`, `companyId`, `categoryId`, `folderId?`, `name?`) |
-| `PUT /api/files/:id/move` | Pindahkan file ke folder/subfolder tujuan (`{ target_folder_id }`, atau `target_folder_id: null` + `target_category_id`) — sinkron disk + MySQL |
-| `PATCH /api/files/:id` · `DELETE /api/files/:id` | Rename / pindah / hapus |
-| `GET /api/activities` | Feed aktivitas |
-| `GET /api/whatsapp/status` · `POST /api/whatsapp/connect` · `POST /api/whatsapp/logout` | **Admin** — koneksi & QR |
-| `GET /api/whatsapp/chats` · `/chats/:id/messages` · `/messages/:id/media` | **Admin** — riwayat chat & media |
-| `POST /api/whatsapp/messages/:id/archive` | **Admin** — arsipkan ulang media dari chat (`companyId`, `categoryId`, `folderId?`) |
-| `GET/PUT /api/settings` · `PUT /api/settings/password` | **Admin** — pengaturan bot & ubah password |
-| `GET /api/system/status` | **Admin** — status MySQL, Python service, storage, WhatsApp, runtime |
+| `GET /api/health` | Public health check |
+| `POST /api/auth/login` · `POST /api/auth/logout` · `GET /api/auth/me` · `PATCH /api/auth/password` | Multi-user login (admin & regular user), session check, logout, and changing your own password |
+| `GET/POST /api/account/whatsapp-numbers` · `DELETE /api/account/whatsapp-numbers/:id` | WhatsApp numbers owned by your own account (max. 5 numbers; unique across accounts) |
+| `GET/POST /api/admin/users` · `GET/PUT/DELETE /api/admin/users/:id` | **Admin** — user management (role, active status, password, `companyIds` checklist, WhatsApp numbers) |
+| `GET/POST /api/admin/whatsapp-whitelist` · `DELETE /api/admin/whatsapp-whitelist/:id` | **Admin** — per-company WhatsApp number whitelist (`?companyId=` filter) |
+| `GET/POST /api/companies` · `GET/PATCH/DELETE /api/companies/:id` | Company CRUD (top level of the archive) |
+| `PUT /api/companies/reorder` | Save the custom company order (`{ orderedIds }` or `{ items: [{ id, sort_order }] }`) |
+| `GET /api/dashboard?companyId=` | Statistics, 12-month chart, category distribution, latest files & activity |
+| `GET/POST /api/categories` · `PATCH/DELETE /api/categories/:id` | Category CRUD (`companyId` required on create; `?companyId=` filter) |
+| `PUT /api/categories/reorder` | Save category order within one company (single company required) |
+| `GET/POST /api/folders` · `PATCH/DELETE /api/folders/:id` | Folder CRUD + move (`targetCategoryId`, `targetParentId`, cross-company; rejects circular references) |
+| `PUT /api/folders/reorder` | Save sibling order of folders/subfolders at any level (`category_id` + `parent_id` must match) |
+| `GET /api/tree?companyId=` | Company → category → folder → file tree + size aggregates |
+| `GET /api/files` | File list (filters: `companyId`, `kind`, `categoryId`, `extension`, `from`, `to`, `search`, `sort`, pagination) |
+| `GET /api/files/:id` · `/download` · `/preview` · `/thumbnail` · `/text` | Detail, download, inline preview (Range), thumbnail, text excerpt |
+| `POST /api/files/upload` | Multipart upload (`file`, `companyId`, `categoryId`, `folderId?`, `name?`) |
+| `PUT /api/files/:id/move` | Move a file to a destination folder/subfolder (`{ target_folder_id }`, or `target_folder_id: null` + `target_category_id`) — synced to disk + MySQL |
+| `PATCH /api/files/:id` · `DELETE /api/files/:id` | Rename / move / delete |
+| `GET /api/activities` | Activity feed |
+| `GET /api/whatsapp/status` · `POST /api/whatsapp/connect` · `POST /api/whatsapp/logout` | **Admin** — connection & QR |
+| `GET /api/whatsapp/chats` · `/chats/:id/messages` · `/messages/:id/media` | **Admin** — chat history & media |
+| `POST /api/whatsapp/messages/:id/archive` | **Admin** — re-archive media from a chat (`companyId`, `categoryId`, `folderId?`) |
+| `GET/PUT /api/settings` · `PUT /api/settings/password` | **Admin** — bot settings & password change |
+| `GET /api/system/status` | **Admin** — MySQL, Python service, storage, WhatsApp, and runtime status |
 
-**Event Socket.IO:** `whatsapp:status`, `whatsapp:message`, `whatsapp:message:updated`, `archive:updated`, `activity:new`.
+**Socket.IO events:** `whatsapp:status`, `whatsapp:message`, `whatsapp:message:updated`, `archive:updated`, `activity:new`.
 
 ---
 
-## Deployment Produksi (Subpath)
+## Production Deployment (Subpath)
 
-WArsip juga berjalan di bawah **subpath** — contoh aktif: **`https://ayalna.cloud/app/warsip`** (backend `127.0.0.1:3333`, python `127.0.0.1:4444`, PM2 `warsip-backend` + `warsip-python`).
+WArsip can also run under a **subpath** — a live example: **`https://ayalna.cloud/app/warsip`** (backend `127.0.0.1:3333`, python `127.0.0.1:4444`, PM2 `warsip-backend` + `warsip-python`).
 
-1. **Build frontend dengan base subpath** — siapkan `frontend/.env.production` (gitignored, contoh nilai di `frontend/.env.example`) lalu build:
+1. **Build the frontend with the subpath base** — create `frontend/.env.production` (gitignored, example values in `frontend/.env.example`) and build:
 
    ```bash
    cd frontend && npm run build     # base /app/warsip/ , API /app/warsip/api , socket /app/warsip/socket.io
    ```
 
-   Variabel terkait: `VITE_BASE_PATH` (Vite `base` + `BrowserRouter basename`), `VITE_API_BASE_URL`, `VITE_SOCKET_PATH`, `VITE_SOCKET_URL` (opsional).
+   Related variables: `VITE_BASE_PATH` (Vite `base` + `BrowserRouter` basename), `VITE_API_BASE_URL`, `VITE_SOCKET_PATH`, `VITE_SOCKET_URL` (optional).
 
-2. **Backend `.env` produksi** — selain kredensial MySQL/JWT:
+2. **Production backend `.env`** — in addition to the MySQL/JWT credentials:
 
    ```ini
    NODE_ENV=production
-   CLIENT_ORIGIN=https://ayalna.cloud,https://www.ayalna.cloud
+   CLIENT_ORIGIN=https://example.com,https://www.example.com
    TRUST_PROXY=true
-   API_BASE_PATH=/app/warsip/api      # URL thumbnail/preview/download yang dikirim ke frontend
+   API_BASE_PATH=/app/warsip/api      # thumbnail/preview/download URLs sent to the frontend
    COOKIE_SECURE=true
    ```
 
-3. **Nginx (Cloudflare aktif → origin HTTP/Flexible)** — routing di satu snippet:
+3. **Nginx (Cloudflare active → HTTP/Flexible origin)** — routing in a single snippet:
 
    ```nginx
-   location = /            { return 301 https://ayalna.id/; }          # root domain → situs utama
+   location = /            { return 301 https://example.com/; }          # root domain → main site
    location = /app/warsip  { return 301 /app/warsip/; }
-   location /app/warsip/   { alias /var/www/ayalna.cloud/app/warsip/frontend/dist/;
+   location /app/warsip/   { alias /var/www/example.com/app/warsip/frontend/dist/;
                              try_files $uri $uri/ /app/warsip/index.html; expires -1; }
    location /app/warsip/api/ {
-       proxy_pass http://127.0.0.1:3333/api/;   # trailing /api/ wajib
+       proxy_pass http://127.0.0.1:3333/api/;   # trailing /api/ is required
        proxy_set_header Host $host;
        proxy_set_header X-Real-IP $remote_addr;
        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
@@ -629,59 +638,59 @@ WArsip juga berjalan di bawah **subpath** — contoh aktif: **`https://ayalna.cl
    }
    ```
 
-4. **PM2**: `warsip-backend` (`node src/server.js`) dan `warsip-python` (`venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 4444 --interpreter venv/bin/python`) lalu `pm2 save`.
+4. **PM2**: `warsip-backend` (`node src/server.js`) and `warsip-python` (`venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 4444 --interpreter venv/bin/python`), then `pm2 save`.
 
-5. **Update rilis tanpa menghapus data** — `rsync` source + `dist/` ke direktori aplikasi dengan `--exclude` untuk `node_modules`, `.env*`, `storage/`, `auth_info*`, `.wwebjs_auth*`, lalu jalankan migrasi aditif:
+5. **Releasing updates without losing data** — `rsync` the source + `dist/` into the application directory with `--exclude` for `node_modules`, `.env*`, `storage/`, `auth_info*`, `.wwebjs_auth*`, then run the additive migrations:
 
    ```bash
-   # di server, folder backend/
-   npm install --omit=dev     # hanya bila package.json berubah
-   npm run migrate           # CREATE TABLE IF NOT EXISTS + ADD COLUMN/INDEX bila belum ada
-   pm2 restart warsip-backend # startup juga menjalankan migrasi yang sama (idempoten)
+   # on the server, inside backend/
+   npm install --omit=dev     # only when package.json changed
+   npm run migrate           # CREATE TABLE IF NOT EXISTS + ADD COLUMN/INDEX when missing
+   pm2 restart warsip-backend # startup also runs the same idempotent migrations
    ```
 
-   Seluruh migrasi bersifat **non-destruktif**: tidak ada `DROP TABLE`, `TRUNCATE`, maupun seeder data dummy di produksi — perusahaan, file arsip, sesi WhatsApp, dan riwayat chat tetap utuh. `.env` produksi, `storage/`, dan `auth_info/` tidak pernah ditimpa.
+   All migrations are **non-destructive**: no `DROP TABLE`, `TRUNCATE`, or dummy data seeder in production — companies, archive files, WhatsApp sessions, and chat history stay intact. Production `.env`, `storage/`, and `auth_info/` are never overwritten.
 
-> Catatan operasional deployment (path server, kredensial mana yang dipakai, sertifikat Let's Encrypt, troubleshooting) disimpan terpisah di catatan internal operator — tidak dipublikasikan di repositori ini.
-
----
-
-## Catatan Keamanan
-
-- **Tanpa kredensial hardcode.** Semua rahasia hanya di `.env` (gitignored); `.env.example` berisi placeholder.
-- **Password di database.** Hash bcrypt tersimpan di tabel `users` (MySQL); `.env` hanya nilai awal (bootstrap). Ganti password lewat `/account` (`PATCH /api/auth/password`) atau `PUT /api/settings/password`: verifikasi password saat ini dengan `bcrypt.compare`, password baru minimal 8 karakter, lalu simpan dengan `bcrypt.hash` — langsung aktif tanpa restart & tanpa menyentuh `.env`.
-- **RBAC ditegakkan di server.** Setiap route memakai scope akses (`getRequestScope` / `assertCompanyAccess`); data perusahaan di luar izin tidak pernah dikirim ke klien, dan permintaan langsung ke ID perusahaan terlarang dijawab `403`. Endpoint admin memakai hook `requireAdmin`; peran, status aktif, dan keanggotaan perusahaan dibaca ulang dari MySQL pada setiap request sehingga pencabutan akses langsung berlaku.
-- **Nomor WhatsApp tepercaya saja.** Bot hanya melayani nomor yang terdaftar di whitelist perusahaan atau pada `user_whatsapp_numbers` milik akun aktif; percobaan dari nomor asing tidak menghasilkan akses apa pun dan tercatat di riwayat chat untuk audit.
-- **Password acak untuk user baru.** Generator memakai `crypto.getRandomValues` (bukan `Math.random()`), minimal 8 karakter, dan hasilnya hanya ditampilkan sekali di dialog kredensial (tidak pernah dikirim ulang lewat API).
-- **Path traversal guard.** Setiap nama kategori/folder/file melewati `sanitizeName()` (menolak `/ \ : * ? " < > |`, `..`, karakter kontrol, nama reserved Windows). Setiap path absolut diverifikasi berada di dalam `STORAGE_ROOT` sebelum disentuh — baik di backend maupun microservice Python (`safe_resolve`).
-- **SQL prepared statements.** Semua query memakai placeholder `?`; wildcard `LIKE` di-escape; `ORDER BY` diambil dari whitelist tetap.
-- **Auth ketat.** JWT HttpOnly cookie (`SameSite=Lax`), rate limit login (15/menit), handshake Socket.IO memverifikasi JWT yang sama.
-- **Upload aman.** Ekstensi dibatasi `[a-z0-9]{1,10}`, nama file disanitasi, batas ukuran `max_file_size_mb` ditegakkan pada stream multipart (HTTP 413), file sementara dihapus bila gagal.
-- **Header keamanan file.** `X-Content-Type-Options: nosniff`, `Content-Disposition` dengan encoding RFC 5987, `Cache-Control` privat untuk file arsip.
-- **Folder sensitif gitignored:** `backend/.env`, `frontend/.env.production`, seluruh variasi `.env.*`, `backend/auth_info*` (sesi WhatsApp), `storage/*` (arsip asli), `node_modules`, `.venv`, serta catatan internal operator yang hanya disimpan lokal.
-- **Microservice Python** hanya mendengarkan di `127.0.0.1` dan mewajibkan header `X-Service-Key`.
+> Operational deployment notes (server paths, which credentials are used, TLS certificates, troubleshooting) live separately in the operator's internal notes — they are not published in this repository.
 
 ---
 
-## Berkontribusi (Contributing)
+## Security Notes
 
-WArsip terbuka untuk kolaborasi. Kontribusi dalam bentuk apa pun — laporan bug, usulan
-fitur, perbaikan dokumentasi, maupun Pull Request — sangat kami hargai. Sebelum mulai,
-silakan baca:
-
-- **[`CONTRIBUTING.md`](CONTRIBUTING.md)** — panduan lengkap: setup development lokal
-  (frontend `8888`, backend `3333`, microservice Python `4444`, MySQL), konvensi kode
-  (React Vite plain JS/JSX tanpa TypeScript, font Lexend + Neutral Elegance Light/Dark,
-  Fastify dengan prepared statements & validasi anti path traversal), alur Git
-  (Conventional Commits), serta aturan keamanan wajib sebelum commit.
-- **[`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md)** — standar perilaku komunitas
-  (Contributor Covenant v2.1) dan cara melaporkan pelanggaran.
-
-Template *issue* dan *pull request* sudah tersedia di folder [`.github/`](.github/), dan
-akan muncul otomatis saat Anda membuka issue atau PR baru.
+- **No hardcoded credentials.** All secrets live only in `.env` (gitignored); `.env.example` contains placeholders.
+- **Passwords in the database.** bcrypt hashes are stored in the `users` table (MySQL); `.env` only holds bootstrap values. Change passwords via `/account` (`PATCH /api/auth/password`) or `PUT /api/settings/password`: the current password is verified with `bcrypt.compare`, the new password must be at least 8 characters, and it is stored with `bcrypt.hash` — effective immediately, without a restart and without touching `.env`.
+- **RBAC enforced on the server.** Every route uses access scoping (`getRequestScope` / `assertCompanyAccess`); data for companies outside your permissions is never sent to the client, and direct requests to a forbidden company ID return `403`. Admin endpoints use the `requireAdmin` hook; role, active status, and company membership are re-read from MySQL on every request so revoked access takes effect immediately.
+- **Trusted WhatsApp numbers only.** The bot only serves numbers registered in a company whitelist or on an active account's `user_whatsapp_numbers`; attempts from unknown numbers grant no access and are recorded in the chat history for auditing.
+- **Random passwords for new users.** The generator uses `crypto.getRandomValues` (not `Math.random()`), at least 8 characters, and the result is shown only once in the credentials dialog (never re-sent through the API).
+- **Path traversal guard.** Every category/folder/file name passes through `sanitizeName()` (rejecting `/ \ : * ? " < > |`, `..`, control characters, and reserved Windows names). Every absolute path is verified to be inside `STORAGE_ROOT` before being touched — in both the backend and the Python microservice (`safe_resolve`).
+- **SQL prepared statements.** All queries use `?` placeholders; `LIKE` wildcards are escaped; `ORDER BY` is taken from a fixed whitelist.
+- **Strict auth.** JWT HttpOnly cookie (`SameSite=Lax`), login rate limit (15/minute), and the Socket.IO handshake verifies the same JWT.
+- **Safe uploads.** Extensions are limited to `[a-z0-9]{1,10}`, file names are sanitized, the `max_file_size_mb` limit is enforced on the multipart stream (HTTP 413), and temporary files are deleted on failure.
+- **File security headers.** `X-Content-Type-Options: nosniff`, `Content-Disposition` with RFC 5987 encoding, private `Cache-Control` for archive files.
+- **Gitignored sensitive folders:** `backend/.env`, `frontend/.env.production`, all `.env.*` variants, `backend/auth_info*` (WhatsApp session), `storage/*` (real archive), `node_modules`, `.venv`, plus internal operator notes that are kept locally only.
+- **Python microservice** listens on `127.0.0.1` only and requires the `X-Service-Key` header.
 
 ---
 
-## Lisensi
+## Contributing
+
+WArsip is open to collaboration. Contributions of any kind — bug reports, feature
+requests, documentation fixes, and Pull Requests — are warmly welcome. Before you start,
+please read:
+
+- **[`CONTRIBUTING.md`](CONTRIBUTING.md)** — the full guide: local development setup
+  (frontend `8888`, backend `3333`, Python microservice `4444`, MySQL), code conventions
+  (React Vite plain JS/JSX, no TypeScript; Lexend font + Neutral Elegance Light/Dark;
+  Fastify with prepared statements & anti path traversal validation), the Git workflow
+  (Conventional Commits), and the security rules you must follow before committing.
+- **[`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md)** — community behavior standards
+  (Contributor Covenant v2.1) and how to report violations.
+
+Issue and Pull Request templates are available in the [`.github/`](.github/) folder and
+will appear automatically when you open a new issue or PR.
+
+---
+
+## License
 
 [MIT](./LICENSE) © 2026 alifibn

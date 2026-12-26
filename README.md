@@ -677,13 +677,21 @@ WArsip is also available as a native desktop app (Electron) for **macOS (`.dmg`)
 
 ### Download
 
-1. Open the **[GitHub Releases](https://github.com/alifibn/WArsip/releases)** page.
+1. Open the **[GitHub Releases](https://github.com/alifibn/WArsip/releases)** page and pick the latest release (currently **`v1.1.3`**).
 2. Download the installer for your platform:
    - macOS (Apple Silicon / Intel): `WArsip-<version>-mac-arm64.dmg` or `WArsip-<version>-mac-x64.dmg`
    - Windows (x64): `WArsip-Setup-<version>.exe`
-3. Install like any other app. The builds are **not code-signed**, so:
-   - macOS: right-click the app → **Open** (or allow it in *System Settings → Privacy & Security*).
+3. Install like any other app. The builds are **ad-hoc signed, not notarized**:
    - Windows: on the SmartScreen prompt choose **More info → Run anyway**.
+   - macOS: drag `WArsip.app` into **Applications**, then see the note below if Gatekeeper complains.
+
+> **macOS Users:** Because this open-source build is not notarized with a paid Apple Developer ID, run the following command in Terminal after dragging `WArsip.app` to Applications if Gatekeeper shows a "damaged" warning:
+>
+> ```bash
+> xattr -cr /Applications/WArsip.app
+> ```
+>
+> Alternatively, right-click the app → **Open**, or allow it in *System Settings → Privacy & Security*.
 
 The desktop app keeps the same **Neutral Elegance** look, **Lexend** typography, **Light & Dark Mode**, and responsive layout as the web version (default window `1280 × 800`, minimum `960 × 640`, resizable to full screen).
 
@@ -714,7 +722,7 @@ npm run desktop:build:mac    # → release/*.dmg
 npm run desktop:build:win    # → release/*.exe (run on Windows)
 ```
 
-Releases are automated: pushing a version tag (`v1.0.0`, …) triggers `.github/workflows/release-desktop.yml`, which builds both platforms on `macos-latest` and `windows-latest` and uploads the `.dmg` / `.exe` installers to **GitHub Releases**.
+Releases are automated: pushing a version tag (`v1.0.0`, `v1.1.3`, …) triggers `.github/workflows/release-desktop.yml`, which builds both platforms (`macos-15` for `.dmg`, `windows-latest` for `.exe`) in parallel and uploads every installer to a **single GitHub Release** page.
 
 ---
 

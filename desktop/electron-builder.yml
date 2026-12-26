@@ -1,6 +1,6 @@
 # ============================================================
 #  WArsip Desktop — konfigurasi electron-builder
-#  Target: macOS (.dmg, arm64 + x64) & Windows (.exe NSIS)
+#  Target: macOS (.dmg, arm64 + x64, ad-hoc signed) & Windows (.exe NSIS)
 # ============================================================
 appId: com.warsip.desktop
 productName: WArsip
@@ -11,7 +11,9 @@ directories:
   buildResources: build
 
 # Hanya file aplikasi Electron yang ikut ke dalam asar.
-# File sampah (docs/obsidian, .env, storage, auth_info*, .git, *.log) tidak pernah ikut.
+# Daftar ini bersifat whitelist, jadi file sampah/sensitif
+# (docs/obsidian/, .env*, storage/, auth_info*, .git, *.log) tidak pernah ikut —
+# pengecualian di bawah ditulis eksplisit sebagai pengaman tambahan.
 files:
   - main.js
   - preload.cjs
@@ -24,6 +26,13 @@ files:
   - package.json
   - "!**/*.map"
   - "!**/*.log"
+  - "!**/.env*"
+  - "!**/auth_info*/**"
+  - "!**/.wwebjs_auth/**"
+  - "!**/.wwebjs_cache/**"
+  - "!**/storage/**"
+  - "!**/docs/**"
+  - "!**/.git/**"
 
 # Resource tambahan di luar asar:
 #  - frontend hasil build desktop (dist-desktop, base '/')
@@ -36,6 +45,12 @@ extraResources:
     to: frontend
   - from: ../backend/src
     to: backend/src
+    filter:
+      - "**/*"
+      - "!**/.env*"
+      - "!**/auth_info*/**"
+      - "!**/.wwebjs_auth/**"
+      - "!**/*.log"
   - from: ../backend/package.json
     to: backend/package.json
   - from: ../backend/node_modules
@@ -45,6 +60,7 @@ extraResources:
       - "!**/*.map"
       - "!**/.bin/**"
       - "!**/*.md"
+      - "!**/.env*"
   - from: ../database/schema.sql
     to: database/schema.sql
 
@@ -52,11 +68,19 @@ asar: true
 npmRebuild: false
 publish: null
 
+# Hook: bersihkan xattr bundle sebelum signing (lihat build/afterPack.cjs).
+afterPack: build/afterPack.cjs
+
 mac:
   category: public.app-category.productivity
   icon: build/icon.icns
-  identity: null
+  # Ad-hoc signing ("-") agar bundle .app/.dmg tetap valid tanpa Apple
+  # Developer Certificate berbayar. Kombinasi wajib untuk rilis unsigned:
+  # hardenedRuntime: false + notarize: false (tanpa Apple ID / API key).
+  # Pengguna macOS cukup menjalankan: xattr -cr /Applications/WArsip.app
+  identity: "-"
   hardenedRuntime: false
+  notarize: false
   target:
     - target: dmg
       arch:
@@ -69,6 +93,7 @@ mac:
 
 dmg:
   title: WArsip ${version}
+  sign: false
   contents:
     - x: 140
       y: 200

@@ -620,7 +620,9 @@ CREATE TABLE IF NOT EXISTS user_whatsapp_numbers (
 
 /** Perusahaan & nomor yang WAJIB punya whitelist default. */
 const PRIMARY_COMPANY_NAME = 'PT. Ayalna Inovasi Group';
-const PRIMARY_WHATSAPP_NUMBER = '628123456789';
+// Dibaca dari `.env` (`PRIMARY_WHATSAPP_NUMBER`) — tidak ada nomor pribadi di repo.
+// Bila kosong: seluruh langkah seeding nomor default dilewati (tidak menulis apa pun).
+const PRIMARY_WHATSAPP_NUMBER = env.primaryWhatsappNumber || null;
 const PRIMARY_WHITELIST_LABEL = 'Authorized Primary';
 
 const USER_COLUMNS = [
@@ -637,7 +639,7 @@ const USER_INDEXES = [
 /**
  * Pastikan skema Access Control tersedia (kolom `users` baru, tabel
  * `user_company_access`, `company_whatsapp_whitelist`) dan seed whitelist
- * default PT. Ayalna Inovasi Group → 628123456789.
+ * default PT. Ayalna Inovasi Group → nomor utama Admin (.env PRIMARY_WHATSAPP_NUMBER).
  *
  * Aman dipanggil berulang kali & tidak menghapus data apa pun.
  */
@@ -700,12 +702,12 @@ export async function ensureAccessControlSchema({ log = () => {} } = {}) {
     ])),
   );
 
-  // 6. Seed whitelist default: PT. Ayalna Inovasi Group → 628123456789.
-  const company = await queryOne('SELECT id FROM companies WHERE LOWER(name) = LOWER(?) LIMIT 1', [
-    PRIMARY_COMPANY_NAME,
-  ]);
+  // 6. Seed whitelist default (hanya bila nomor utama Admin diisi di .env).
+  const company = PRIMARY_WHATSAPP_NUMBER
+    ? await queryOne('SELECT id FROM companies WHERE LOWER(name) = LOWER(?) LIMIT 1', [PRIMARY_COMPANY_NAME])
+    : null;
   let seeded = false;
-  if (company) {
+  if (company && PRIMARY_WHATSAPP_NUMBER) {
     const [result] = await pool.query(
       'INSERT IGNORE INTO company_whatsapp_whitelist (company_id, phone_number, label) VALUES (?, ?, ?)',
       [company.id, PRIMARY_WHATSAPP_NUMBER, PRIMARY_WHITELIST_LABEL],
@@ -751,10 +753,12 @@ async function ensureUserWhatsappNumbersSchema(notes) {
   }
   if (copied) notes.push(`${copied} nomor WhatsApp lama dipindahkan ke user_whatsapp_numbers`);
 
-  // Seed nomor default Admin (ADMIN_USERNAME) → 628123456789.
+  // Seed nomor default Admin (ADMIN_USERNAME) — hanya bila nomor utama diisi di .env.
   let seededAdmin = false;
-  const admin = await queryOne('SELECT id FROM users WHERE username = ? LIMIT 1', [env.adminUsername]);
-  if (admin) {
+  const admin = PRIMARY_WHATSAPP_NUMBER
+    ? await queryOne('SELECT id FROM users WHERE username = ? LIMIT 1', [env.adminUsername])
+    : null;
+  if (admin && PRIMARY_WHATSAPP_NUMBER) {
     const [result] = await pool.query(
       `INSERT IGNORE INTO user_whatsapp_numbers (user_id, phone_number, label, is_default)
        VALUES (?, ?, 'Nomor Utama Admin', 1)`,

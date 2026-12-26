@@ -682,7 +682,7 @@ async function main() {
   console.log('  Membuat perusahaan, kategori & struktur folder...');
   await seedStructure();
 
-  // Seed whitelist bot default (PT. Ayalna Inovasi Group → 628123456789).
+  // Seed whitelist & nomor bot default (butuh PRIMARY_WHATSAPP_NUMBER di .env).
   try {
     await ensurePrimaryWhitelistSeed({ actor: 'seeder' });
     await ensureAdminDefaultWhatsappNumber({ username: env.adminUsername });

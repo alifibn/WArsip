@@ -264,7 +264,7 @@ CREATE TABLE IF NOT EXISTS user_company_access (
 -- ------------------------------------------------------------
 -- Whitelist nomor WhatsApp per perusahaan (akses bot WhatsApp)
 -- phone_number WAJIB format standar 628xxxxxxxxxx.
--- Default: PT. Ayalna Inovasi Group hanya boleh diakses 628123456789
+-- Default: PT. Ayalna Inovasi Group hanya boleh diakses nomor utama Admin
 -- (di-seed otomatis & idempoten oleh backend/src/db/migrate.js).
 -- ------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS company_whatsapp_whitelist (

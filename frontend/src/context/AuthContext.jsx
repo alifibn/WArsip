@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../lib/api';
+import { resetWhatsappOnboardingDismissed } from '../lib/whatsappOnboarding';
 
 const AuthContext = createContext(null);
 
@@ -30,6 +31,7 @@ export function AuthProvider({ children }) {
   useEffect(() => {
     const handleUnauthorized = () => {
       setAdmin(null);
+      resetWhatsappOnboardingDismissed();
       navigate('/login', { replace: true });
     };
     window.addEventListener('warsip:unauthorized', handleUnauthorized);
@@ -38,6 +40,8 @@ export function AuthProvider({ children }) {
 
   const login = async (username, password) => {
     const { data } = await api.post('/auth/login', { username, password });
+    // Sesi baru → arahan nomor WhatsApp boleh diingatkan kembali.
+    resetWhatsappOnboardingDismissed();
     setAdmin(data.admin);
     return data.admin;
   };
@@ -46,6 +50,8 @@ export function AuthProvider({ children }) {
     try {
       await api.post('/auth/logout');
     } finally {
+      // "Nanti saja" hanya berlaku per sesi: reset agar login berikutnya diingatkan lagi.
+      resetWhatsappOnboardingDismissed();
       setAdmin(null);
       navigate('/login', { replace: true });
     }

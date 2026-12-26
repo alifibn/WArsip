@@ -39,7 +39,7 @@ export function WhatsAppWhitelistManager() {
     setError('');
     if (!activeCompanyId) return setError('Pilih perusahaan terlebih dahulu.');
     const normalized = normalizePhoneNumber(phone);
-    if (!normalized) return setError('Nomor WhatsApp tidak valid. Contoh: 08123456789 atau +62 812-3456-7890.');
+    if (!normalized) return setError('Nomor WhatsApp tidak valid. Contoh: 08123456789 atau +62 812-3456-789.');
     setSaving(true);
     try {
       await api.post('/admin/whatsapp-whitelist', {
@@ -130,8 +130,9 @@ export function WhatsAppWhitelistManager() {
 
         <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
           <p className="max-w-xl text-[10px] leading-relaxed text-faint">
-            Nomor utama <span className="font-mono text-[10px] text-ink-soft">08123456789</span> otomatis menjadi Super
-            Admin bot dan satu-satunya nomor default PT. Ayalna Inovasi Group.
+            Nomor default akun Admin otomatis menjadi Super Admin bot (akses seluruh perusahaan) dan whitelist default
+            perusahaan utama. Nomor utama bersifat opsional dan diatur lewat <span className="font-mono">.env</span>{' '}
+            <span className="font-mono text-[10px] text-ink-soft">PRIMARY_WHATSAPP_NUMBER</span>.
           </p>
           <Button size="sm" icon={Plus} onClick={submit} loading={saving}>
             Tambah nomor

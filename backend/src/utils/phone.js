@@ -7,11 +7,11 @@
  * Fungsi `normalizePhoneNumber()` menjadi satu-satunya pintu masuk
  * untuk menormalkan input pengguna maupun JID dari Baileys.
  *
- * Contoh:
- *   08123456789                    → 628123456789
- *   +62 812-3456-7890               → 628123456789
- *   628123456789@s.whatsapp.net    → 628123456789
- *   628123456789:12@s.whatsapp.net  → 628123456789
+ * Contoh (nomor fiktif):
+ *   08123456789                      → 628123456789
+ *   +62 812-3456-789                 → 628123456789
+ *   628123456789@s.whatsapp.net      → 628123456789
+ *   628123456789:12@s.whatsapp.net   → 628123456789
  */
 
 /** Buang suffix JID (`@s.whatsapp.net`, `@c.us`, device `:12`) lalu ambil digit. */
@@ -98,7 +98,7 @@ export function lidFromJid(jid) {
   return value;
 }
 
-/** Tampilan ramah untuk UI: 628123456789 → 0812-3456-7890. */
+/** Tampilan ramah untuk UI: 628123456789 → 0812-3456-789. */
 export function formatPhoneForDisplay(input) {
   const normalized = normalizePhoneNumber(input);
   if (!normalized) return String(input ?? '');

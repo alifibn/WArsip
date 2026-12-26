@@ -1,6 +1,7 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import dotenv from 'dotenv';
+import { normalizePhoneNumber } from '../utils/phone.js';
 
 const currentDir = path.dirname(fileURLToPath(import.meta.url));
 
@@ -57,6 +58,12 @@ export const env = {
   adminUsername: (process.env.ADMIN_USERNAME || 'admin').trim(),
   adminPassword: process.env.ADMIN_PASSWORD || '',
   adminPasswordHash: process.env.ADMIN_PASSWORD_HASH || '',
+
+  // Nomor WhatsApp utama Admin / Super Admin bot (OPSIONAL).
+  // Sengaja dibaca dari `.env` agar tidak ada nomor pribadi yang di-hardcode
+  // di repositori. Bila kosong → fitur khusus "nomor utama" dinonaktifkan;
+  // akses penuh Admin tetap berjalan lewat tabel `user_whatsapp_numbers`.
+  primaryWhatsappNumber: normalizePhoneNumber(process.env.PRIMARY_WHATSAPP_NUMBER || ''),
 
   // JWT & cookie
   jwtSecret: jwtSecret || 'warsip-development-only-secret-change-me',

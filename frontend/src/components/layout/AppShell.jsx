@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Outlet, useLocation } from 'react-router-dom';
 import { cn } from '../../lib/cn';
+import { WhatsAppOnboardingModal } from '../account/WhatsAppOnboardingModal';
 import { Sidebar } from './Sidebar';
 import { Topbar } from './Topbar';
 
@@ -41,6 +42,8 @@ export function AppShell() {
           <Outlet />
         </main>
       </div>
+      {/* Arahan opsional: hanya tampil bila akun belum punya nomor WhatsApp */}
+      <WhatsAppOnboardingModal />
     </div>
   );
 }

@@ -105,7 +105,7 @@ async function main() {
   check('lidFromJid("85960196907082@lid") terdeteksi', lidFromJid('85960196907082@lid') === '85960196907082@lid');
   check('lidFromJid("628123456789@s.whatsapp.net") null', lidFromJid('628123456789@s.whatsapp.net') === null);
   for (const [input, expected] of [
-    ['+62 812-3456-7890', '628123456789'],
+    ['+62 812-3456-789', '628123456789'],
     ['08123456789', '628123456789'],
     ['8123456789', '628123456789'],
     ['628123456789@s.whatsapp.net', '628123456789'],
@@ -153,14 +153,16 @@ async function main() {
   let targetPhone = TARGET_NUMBER;
   let targetRow = await queryOne(selectNumber, [TARGET_NUMBER]);
   if (!targetRow) {
+    // Nomor target tidak terdaftar → pakai nomor admin lain (bila ada).
+    // `PRIMARY_WHATSAPP_NUMBER` boleh kosong (tidak ada nomor utama hardcode).
     const fallbackSql = `
     SELECT n.phone_number, n.label, u.username, u.role, u.is_active
       FROM user_whatsapp_numbers n
       JOIN users u ON u.id = n.user_id
-     WHERE TRIM(n.phone_number) <> ? AND u.is_active = 1
+     WHERE ${PRIMARY_WHATSAPP_NUMBER ? 'TRIM(n.phone_number) <> ? AND ' : ''}u.is_active = 1
      ORDER BY (u.role = 'admin') DESC, n.is_default ASC, n.id ASC
      LIMIT 1`;
-    targetRow = await queryOne(fallbackSql, [PRIMARY_WHATSAPP_NUMBER]);
+    targetRow = await queryOne(fallbackSql, PRIMARY_WHATSAPP_NUMBER ? [PRIMARY_WHATSAPP_NUMBER] : []);
     console.log(
       `  ⚠  ${TARGET_NUMBER} belum terdaftar di user_whatsapp_numbers — memakai nomor lain: ${targetRow?.phone_number ?? '-'}`,
     );

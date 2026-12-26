@@ -1,9 +1,10 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Info, MessageCircle, Phone, Plus, RefreshCw, Star, Trash2 } from 'lucide-react';
 import { useToast } from '../../context/ToastContext';
 import { api, apiError } from '../../lib/api';
 import { formatPhoneDisplay, normalizePhoneNumber } from '../../lib/phone';
 import { useApiQuery } from '../../lib/useApi';
+import { WA_NUMBERS_UPDATED_EVENT } from '../../lib/whatsappOnboarding';
 import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
@@ -31,11 +32,19 @@ export function WhatsAppNumbersPanel() {
 
   const normalizedPreview = phone.trim() ? normalizePhoneNumber(phone) : null;
 
+  // Nomor bisa ditambahkan dari pop-up onboarding (di luar halaman ini) →
+  // segarkan daftar begitu event internal diterima.
+  useEffect(() => {
+    const handleUpdated = () => query.refresh({ silent: true });
+    window.addEventListener(WA_NUMBERS_UPDATED_EVENT, handleUpdated);
+    return () => window.removeEventListener(WA_NUMBERS_UPDATED_EVENT, handleUpdated);
+  }, [query.refresh]);
+
   const submit = async () => {
     setError('');
     if (!phone.trim()) return setError('Nomor WhatsApp wajib diisi.');
     const normalized = normalizePhoneNumber(phone);
-    if (!normalized) return setError('Nomor WhatsApp tidak valid. Contoh: 08123456789 atau +62 812-3456-7890.');
+    if (!normalized) return setError('Nomor WhatsApp tidak valid. Contoh: 08123456789 atau +62 812-3456-789.');
     if (full) return setError(`Maksimal ${limit} nomor WhatsApp per akun.`);
 
     setSaving(true);

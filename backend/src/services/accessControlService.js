@@ -1,4 +1,5 @@
 import bcrypt from 'bcryptjs';
+import { env } from '../config/env.js';
 import { execute, query, queryOne } from '../db/pool.js';
 import { badRequest, conflict, forbidden, notFound } from '../utils/errors.js';
 import { normalizePhoneNumber } from '../utils/phone.js';
@@ -13,12 +14,13 @@ import { logActivity } from './activityService.js';
  *  - `role = 'user'`  → hanya perusahaan pada tabel `user_company_access`.
  *  - Bot WhatsApp     → nomor pada `company_whatsapp_whitelist` (per perusahaan)
  *                       digabung dengan `user_company_access` milik user aktif
- *                       yang `whatsapp_number`-nya sama.
- *  - Nomor utama `628123456789` adalah Super Admin bot (akses semua perusahaan)
- *    dan satu-satunya nomor default whitelist PT. Ayalna Inovasi Group.
+ *                       yang nomornya terdaftar di `user_whatsapp_numbers`.
+ *  - Nomor utama Admin (Super Admin bot) bersifat OPSIONAL dan dibaca dari
+ *    `.env` (`PRIMARY_WHATSAPP_NUMBER`) — tidak ada nomor pribadi di kode.
  */
 
-export const PRIMARY_WHATSAPP_NUMBER = '628123456789';
+/** Nomor utama Admin/Super Admin bot dari `.env` (`null` bila tidak diset). */
+export const PRIMARY_WHATSAPP_NUMBER = env.primaryWhatsappNumber || null;
 export const PRIMARY_COMPANY_NAME = 'PT. Ayalna Inovasi Group';
 export const PRIMARY_WHITELIST_LABEL = 'Authorized Primary';
 
@@ -97,7 +99,25 @@ export function companyScopeClause(scope, column = 'f.company_id') {
 /* Whitelist WhatsApp per perusahaan                                   */
 /* ------------------------------------------------------------------ */
 
-function serializeWhitelistRow(row) {
+/**
+ * Nomor Super Admin bot untuk penanda UI.
+ * Sumber: `.env` (`PRIMARY_WHATSAPP_NUMBER`) bila diisi, atau nomor default
+ * milik akun admin aktif di `user_whatsapp_numbers`.
+ */
+async function resolveSuperAdminNumber() {
+  if (PRIMARY_WHATSAPP_NUMBER) return PRIMARY_WHATSAPP_NUMBER;
+  const row = await queryOne(
+    `SELECT n.phone_number
+       FROM user_whatsapp_numbers n
+       JOIN users u ON u.id = n.user_id
+      WHERE u.role = 'admin' AND u.is_active = 1 AND n.is_default = 1
+      ORDER BY u.id ASC, n.id ASC
+      LIMIT 1`,
+  );
+  return row?.phone_number || null;
+}
+
+function serializeWhitelistRow(row, superAdminNumber = PRIMARY_WHATSAPP_NUMBER) {
   return {
     id: row.id,
     companyId: row.company_id,
@@ -105,7 +125,7 @@ function serializeWhitelistRow(row) {
     companyShortName: row.company_short_name ?? null,
     phoneNumber: row.phone_number,
     label: row.label ?? null,
-    isPrimaryNumber: row.phone_number === PRIMARY_WHATSAPP_NUMBER,
+    isPrimaryNumber: Boolean(superAdminNumber) && row.phone_number === superAdminNumber,
     createdAt: serializeDate(row.created_at),
   };
 }
@@ -117,16 +137,19 @@ export async function listWhatsappWhitelist({ companyId = null } = {}) {
     where = 'WHERE w.company_id = ?';
     params.push(Number(companyId));
   }
-  const rows = await query(
-    `SELECT w.id, w.company_id, w.phone_number, w.label, w.created_at,
-            c.name AS company_name, c.short_name AS company_short_name
-       FROM company_whatsapp_whitelist w
-       JOIN companies c ON c.id = w.company_id
-       ${where}
-      ORDER BY c.sort_order ASC, c.id ASC, w.phone_number ASC`,
-    params,
-  );
-  return rows.map(serializeWhitelistRow);
+  const [rows, superAdminNumber] = await Promise.all([
+    query(
+      `SELECT w.id, w.company_id, w.phone_number, w.label, w.created_at,
+              c.name AS company_name, c.short_name AS company_short_name
+         FROM company_whatsapp_whitelist w
+         JOIN companies c ON c.id = w.company_id
+         ${where}
+        ORDER BY c.sort_order ASC, c.id ASC, w.phone_number ASC`,
+      params,
+    ),
+    resolveSuperAdminNumber(),
+  ]);
+  return rows.map((row) => serializeWhitelistRow(row, superAdminNumber));
 }
 
 export async function addWhatsappWhitelist({ companyId, phoneNumber, label = null, actor = 'admin' }) {
@@ -158,14 +181,17 @@ export async function addWhatsappWhitelist({ companyId, phoneNumber, label = nul
     meta: { companyId: company.id, phoneNumber: phone },
   });
 
-  return serializeWhitelistRow({
-    id: result.insertId,
-    company_id: company.id,
-    company_name: company.name,
-    phone_number: phone,
-    label: cleanLabel,
-    created_at: new Date(),
-  });
+  return serializeWhitelistRow(
+    {
+      id: result.insertId,
+      company_id: company.id,
+      company_name: company.name,
+      phone_number: phone,
+      label: cleanLabel,
+      created_at: new Date(),
+    },
+    await resolveSuperAdminNumber(),
+  );
 }
 
 export async function removeWhatsappWhitelist({ id, actor = 'admin' }) {
@@ -192,10 +218,12 @@ export async function removeWhatsappWhitelist({ id, actor = 'admin' }) {
 }
 
 /**
- * Seed idempoten: PT. Ayalna Inovasi Group hanya boleh diakses 628123456789.
- * Dipakai saat startup server (setelah migrasi) — tidak pernah menimpa data lain.
+ * Seed idempoten whitelist default (PT. Ayalna Inovasi Group → nomor utama Admin).
+ * Hanya berjalan bila `PRIMARY_WHATSAPP_NUMBER` diisi di `.env`; tidak pernah
+ * menimpa data lain dan tidak menambah nomor apa pun saat fitur ini nonaktif.
  */
 export async function ensurePrimaryWhitelistSeed({ actor = 'system' } = {}) {
+  if (!PRIMARY_WHATSAPP_NUMBER) return { seeded: false, skipped: true };
   const company = await queryOne('SELECT id, name FROM companies WHERE LOWER(name) = LOWER(?) LIMIT 1', [
     PRIMARY_COMPANY_NAME,
   ]);
@@ -304,7 +332,7 @@ export async function resolveWhatsappAccess(phoneInput, meta = {}) {
     return { phone: null, isPrimaryAdmin: false, isAdmin: false, allowedCompanyIds: [] };
   }
 
-  if (phone === PRIMARY_WHATSAPP_NUMBER) {
+  if (PRIMARY_WHATSAPP_NUMBER && phone === PRIMARY_WHATSAPP_NUMBER) {
     logWhatsappAccessCheck({ ...debugBase, isPrimaryAdmin: true, isAdmin: true, allowedCompanyIds: 'ALL (nomor utama Admin)' });
     return { phone, isPrimaryAdmin: true, isAdmin: true, allowedCompanyIds: null };
   }
@@ -552,13 +580,16 @@ export async function deleteUserWhatsappNumber({ userId, id, actor = 'user' }) {
 /**
  * Seed nomor default Admin (dipakai seeder data dummy & startup).
  * Idempoten: hanya menambah bila belum ada; tidak menimpa nomor lain.
+ * Memerlukan nomor target (default dari `.env` `PRIMARY_WHATSAPP_NUMBER`).
  */
 export async function ensureAdminDefaultWhatsappNumber({ username, phoneNumber = PRIMARY_WHATSAPP_NUMBER } = {}) {
+  const target = normalizePhoneNumber(phoneNumber);
+  if (!target) return { seeded: false, skipped: true };
   const admin = await queryOne('SELECT id FROM users WHERE username = ? LIMIT 1', [username]);
   if (!admin) return { seeded: false };
   const existing = await queryOne(
     'SELECT id, is_default FROM user_whatsapp_numbers WHERE user_id = ? AND phone_number = ?',
-    [admin.id, phoneNumber],
+    [admin.id, target],
   );
   if (existing) {
     if (!Number(existing.is_default)) {
@@ -571,7 +602,7 @@ export async function ensureAdminDefaultWhatsappNumber({ username, phoneNumber =
   const result = await execute(
     `INSERT INTO user_whatsapp_numbers (user_id, phone_number, label, is_default)
      VALUES (?, ?, 'Nomor Utama Admin', 1)`,
-    [admin.id, phoneNumber],
+    [admin.id, target],
   );
   return { seeded: true, id: result.insertId };
 }

@@ -22,7 +22,7 @@ export function normalizePhoneNumber(input) {
   return digits;
 }
 
-/** Tampilan ramah: 628123456789 → 0812-3456-7890. */
+/** Tampilan ramah: 628123456789 → 0812-3456-789. */
 export function formatPhoneDisplay(input) {
   const normalized = normalizePhoneNumber(input);
   if (!normalized) return String(input ?? '');

@@ -137,9 +137,11 @@ Struktur **Perusahaan → Kategori → Subfolder → File** dengan **subfolder b
 ### 10. Multi-Nomor WhatsApp per Akun (Maks. 5 Nomor)
 
 - Setiap akun dapat mendaftarkan hingga **5 nomor WhatsApp** lewat `/account` (panel *Nomor WhatsApp Saya*) — tambah, beri label, dan hapus sendiri; nomor pertama otomatis menjadi nomor utama.
+- **Pop-up arahan opsional (onboarding)**: saat masuk dashboard, akun yang belum memiliki nomor WhatsApp melihat modal *"Hubungkan Nomor WhatsApp Anda"* (bisa dilewati — status *"Nanti saja"* disimpan di `sessionStorage`, jadi tidak mengganggu selama sesi dan muncul lagi pada sesi login berikutnya). Modal langsung menambahkan nomor lewat `POST /api/account/whatsapp-numbers` dan menyegarkan daftar nomor di Pengaturan Akun.
+- Semua contoh/placeholder nomor di UI, dokumentasi, dan `.env.example` memakai nomor fiktif `08123456789` — tidak ada nomor pribadi yang di-hardcode di repositori.
 - Nomor dinormalkan ke format `628xxxxxxxxxx` (dari `08…`, `+62…`, `8…`, `0062…`, atau JID `@s.whatsapp.net`) dengan validasi panjang dan penolakan duplikat lintas akun.
 - Nomor milik akun **Admin** berhak atas semua perusahaan di WhatsApp Bot (termasuk `/newcompany`, `/newcategory`, `/newfolder`); nomor milik User Biasa mewarisi daftar perusahaan di `user_company_access`.
-- Nomor utama Admin ditanamkan otomatis saat migrasi — idempoten dan tidak menimpa nomor lain.
+- Nomor utama Admin (opsional) dibaca dari `.env` `PRIMARY_WHATSAPP_NUMBER`; bila diisi, nomor tersebut di-seed sekali secara idempoten sebagai nomor default Admin sekaligus whitelist perusahaan utama.
 
 ### 11. Whitelist WhatsApp per Perusahaan
 
@@ -419,6 +421,7 @@ Build produksi: `npm run build` (hasil di `frontend/dist`).
 | `ADMIN_USERNAME` | `admin` | Username admin awal (bootstrap tabel `users`, dipakai saat pembuatan akun admin pertama) |
 | `ADMIN_PASSWORD` | — | Password awal admin — di-hash bcrypt dan disalin ke tabel `users` saat tabel masih kosong |
 | `ADMIN_PASSWORD_HASH` | — | Opsional; hash bcrypt awal — jika diisi menggantikan `ADMIN_PASSWORD` saat bootstrap |
+| `PRIMARY_WHATSAPP_NUMBER` | — | Opsional. Nomor utama Admin (Super Admin bot + whitelist default perusahaan utama). Sengaja tidak di-hardcode di repo; isi nomor Anda sendiri di `.env`. Biarkan kosong untuk menonaktifkan fitur khusus ini |
 | `JWT_SECRET` | — | Wajib ≥ 32 karakter saat `NODE_ENV=production` |
 | `JWT_EXPIRES_IN` | `7d` | Masa berlaku sesi |
 | `COOKIE_SECURE` | `false` | Set `true` bila diakses via HTTPS |
@@ -515,14 +518,14 @@ WArsip/
 │   │   │   ├── archive/FolderTreeNode.jsx  # node pohon REKURSIF (garis ├── └── │, drag handle, preview 2×)
 │   │   │   ├── files/                   # preview, rename, move, picker hierarkis, company switcher
 │   │   │   ├── whatsapp/                # ConnectionPanel, ChatWorkspace, MessageBubble
-│   │   │   ├── account/                 # WhatsAppNumbersPanel (maks. 5 nomor per akun)
+│   │   │   ├── account/                 # WhatsAppNumbersPanel (maks. 5 nomor) · WhatsAppOnboardingModal (pop-up opsional)
 │   │   │   ├── settings/                # UserManager, UserFormModal, CredentialsDialog,
 │   │   │   │                            # WhatsAppWhitelistManager, SecurityPanel, dll.
 │   │   │   ├── layout/ProfileMenu.jsx   # menu profil pojok kanan atas (akun + logout)
 │   │   │   ├── dashboard/ · media/ · documents/ · ui/
 │   │   ├── context/             # Theme · Toast · Auth · Realtime (Socket.IO)
 │   │   ├── lib/                 # api (axios) · format · hooks · navigation · password
-│   │   │                        # clipboard (copy kredensial) · phone (format & normalisasi)
+│   │   │                        # clipboard (copy kredensial) · phone (format & normalisasi) · whatsappOnboarding
 │   │   │                        # treePreferences (localStorage expand/order) · treeOps (operasi pohon murni)
 │   │   ├── pages/               # Login, Dashboard, WhatsApp, Archive, Documents,
 │   │   │                        # Media, Upload, Settings, Account, NotFound

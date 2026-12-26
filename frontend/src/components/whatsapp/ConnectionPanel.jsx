@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   AlertTriangle,
   Clock,
@@ -66,6 +66,19 @@ export function ConnectionPanel() {
       setBusy(null);
     }
   };
+
+  // Status `connected` tanpa detail akun (mis. socket baru pulih) → sinkronkan
+  // ulang beberapa kali agar kartu akun muncul sendiri, tanpa refresh halaman.
+  useEffect(() => {
+    if (status !== 'connected' || whatsapp.user) return undefined;
+    let attempts = 0;
+    const timer = setInterval(() => {
+      attempts += 1;
+      refreshWhatsAppStatus();
+      if (attempts >= 4) clearInterval(timer);
+    }, 1500);
+    return () => clearInterval(timer);
+  }, [status, whatsapp.user, refreshWhatsAppStatus]);
 
   const disconnect = async () => {
     setBusy('disconnect');
@@ -328,8 +341,49 @@ export function ConnectionPanel() {
             </Button>
           </div>
         ) : status === 'connected' ? (
-          <div className="rounded-field border border-line bg-surface-muted/50 px-4 py-6 text-center">
-            <p className="text-xs text-muted">Terhubung, memuat detail akun…</p>
+          <div className="rounded-field border border-success/20 bg-success-soft/60 p-4">
+            <div className="flex items-center gap-3">
+              <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-accent-gradient text-accent-ink">
+                <ShieldCheck size={18} />
+              </span>
+              <div className="min-w-0">
+                <p className="text-sm font-semibold text-ink">WhatsApp siap dipakai</p>
+                <p className="mt-0.5 text-[11px] leading-relaxed text-muted">
+                  Bot terhubung dan siap menerima file. Detail akun belum terbaca dari perangkat — muat ulang untuk
+                  menampilkannya.
+                </p>
+              </div>
+            </div>
+            <div className="mt-3 grid gap-2">
+              <Button
+                variant="secondary"
+                size="sm"
+                icon={RefreshCw}
+                className="w-full"
+                onClick={refresh}
+                loading={busy === 'refresh'}
+              >
+                Muat ulang detail akun
+              </Button>
+              <Button
+                variant="danger-ghost"
+                size="sm"
+                icon={LogOut}
+                className="w-full"
+                onClick={() => setConfirmAction('disconnect')}
+              >
+                Putuskan
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                icon={RotateCcw}
+                className="w-full"
+                onClick={() => setConfirmAction('reset')}
+              >
+                Reset Sesi
+              </Button>
+            </div>
           </div>
         ) : (
           <div className="flex flex-col items-center gap-3 rounded-field border border-line bg-surface-muted/50 px-4 py-8 text-center">

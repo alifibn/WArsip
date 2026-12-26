@@ -10,6 +10,7 @@ import {
   sanitizeFileName,
   storageRelative,
 } from '../../utils/paths.js';
+import { lidFromJid, phoneFromJid } from '../../utils/phone.js';
 import { ingestFile } from '../fileService.js';
 import {
   canWhatsappAccessCompany,
@@ -952,12 +953,40 @@ async function handleSessionTimeout(key, step) {
   );
 }
 
-function extractPhone(key) {
-  const candidates = [key?.remoteJidAlt, key?.remoteJid].filter(Boolean);
-  const pn = candidates.find((jid) => String(jid).endsWith('@s.whatsapp.net'));
-  if (!pn) return null;
-  const local = String(pn).split('@')[0].replace(/:\d+$/, '').replace(/\D/g, '');
-  return local || null;
+/**
+ * Resolusi nomor pengirim dari `msg.key` Baileys.
+ *
+ * WhatsApp modern sering mengalamatkan chat 1:1 memakai **LID** (`…@lid`) dan
+ * tidak selalu menyertakan `remoteJidAlt` (nomor telepon). Urutan resolusi:
+ *   1. JID berformat telepon pada `remoteJidAlt` / `participantAlt` / `remoteJid` / `participant`
+ *   2. Pemetaan LID → PN milik Baileys (`signalRepository.lidMapping.getPNForLID`,
+ *      sumbernya `auth_info/lid-mapping-*_reverse.json` — persisten, tanpa restart)
+ *   3. (di `handleSingleMessage`) nomor yang sudah tersimpan pada room chat
+ *
+ * @returns {Promise<{ phone: string|null, source: 'jid'|'lid-mapping'|'lid-unmapped'|'unknown', lid: string|null }>}
+ */
+export async function resolveSenderPhone(socket, key) {
+  const candidates = [key?.remoteJidAlt, key?.participantAlt, key?.remoteJid, key?.participant]
+    .map((jid) => String(jid ?? '').trim())
+    .filter(Boolean);
+
+  for (const jid of candidates) {
+    const phone = phoneFromJid(jid);
+    if (phone) return { phone, source: 'jid', lid: null };
+  }
+
+  const lid = candidates.map((jid) => lidFromJid(jid)).find(Boolean) || null;
+  if (lid) {
+    try {
+      const pnJid = await socket?.signalRepository?.lidMapping?.getPNForLID?.(lid);
+      const phone = phoneFromJid(pnJid);
+      if (phone) return { phone, source: 'lid-mapping', lid };
+    } catch (error) {
+      console.warn(`[WA-ACCESS-CHECK] gagal memetakan LID ${lid} → PN: ${error?.message}`);
+    }
+  }
+
+  return { phone: null, source: lid ? 'lid-unmapped' : 'unknown', lid };
 }
 
 async function handleSingleMessage(socket, msg) {
@@ -969,13 +998,19 @@ async function handleSingleMessage(socket, msg) {
   const content = extractContent(msg);
   if (content.kind === 'empty') return;
 
-  const phone = extractPhone(msg.key);
-  const senderName = (msg.pushName || '').trim() || (phone ? `+${phone}` : 'Kontak WhatsApp');
-  const chat = await upsertChat({ jid: remoteJid, name: senderName, phone, isGroup: false });
+  const sender = await resolveSenderPhone(socket, msg.key);
+  const senderName = (msg.pushName || '').trim() || (sender.phone ? `+${sender.phone}` : 'Kontak WhatsApp');
+  const chat = await upsertChat({ jid: remoteJid, name: senderName, phone: sender.phone, isGroup: false });
+  // Cadangan terakhir: nomor yang sudah pernah tersimpan pada room percakapan
+  // (mis. hasil resolusi sebelumnya) → akses tetap benar walau LID belum terpetakan.
+  const chatPhone = chat.phone_number || chat.phone || null;
+  const senderPhone = sender.phone || chatPhone;
+  const phoneSource = sender.phone ? sender.source : chatPhone ? 'chat-room' : sender.source;
+
   // Whitelist WhatsApp: tentukan perusahaan yang boleh diakses nomor pengirim.
-  // `allowedCompanyIds === null` berarti nomor Super Admin (semua perusahaan).
-  const access = await resolveWhatsappAccess(phone);
-  const context = { remoteJid, chat, senderName, senderNumber: phone, access };
+  // `allowedCompanyIds === null` berarti nomor Admin (semua perusahaan).
+  const access = await resolveWhatsappAccess(senderPhone, { remoteJid, lid: sender.lid, phoneSource });
+  const context = { remoteJid, chat, senderName, senderNumber: senderPhone, access };
 
   if (content.kind === 'text') {
     await handleIncomingText(socket, msg, context, content.text);

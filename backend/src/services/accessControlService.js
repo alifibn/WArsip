@@ -227,50 +227,153 @@ export async function ensurePrimaryWhitelistSeed({ actor = 'system' } = {}) {
 export const MAX_WHATSAPP_NUMBERS_PER_USER = 5;
 
 /**
+ * Log pengecekan akses bot WhatsApp.
+ *
+ * - **Penolakan akses** dicatat dalam satu baris ringkas (JID, nomor, sumber,
+ *   jumlah perusahaan) agar operator bisa menelusuri insiden whitelist tanpa
+ *   membanjiri log.
+ * - **Detail penuh** (baris nomor yang cocok, whitelist, daftar user) hanya
+ *   dicetak saat `WA_ACCESS_DEBUG=1|true|yes|on` — default produksi tetap bersih.
+ */
+function logWhatsappAccessCheck(detail, { force = false, reason = null } = {}) {
+  const flag = String(process.env.WA_ACCESS_DEBUG ?? '').trim().toLowerCase();
+  const debug = ['1', 'true', 'yes', 'on'].includes(flag);
+
+  if (!debug) {
+    if (!force) return;
+    const allowed = detail.allowedCompanyIds;
+    const compact = {
+      at: new Date().toISOString(),
+      remoteJid: detail.remoteJid ?? null,
+      phone: detail.phone ?? null,
+      phoneSource: detail.phoneSource ?? null,
+      isAdmin: detail.isAdmin ?? false,
+      allowed: Array.isArray(allowed) ? allowed.length : allowed ?? null,
+      ...(reason ? { reason } : {}),
+    };
+    console.log(`[WA-ACCESS-CHECK] ${JSON.stringify(compact)}`);
+    return;
+  }
+
+  const payload = { at: new Date().toISOString(), ...detail, ...(reason ? { reason } : {}) };
+  console.log(`[WA-ACCESS-CHECK] ${JSON.stringify(payload)}`);
+}
+
+/**
  * Tentukan perusahaan yang boleh diakses sebuah nomor WhatsApp.
  *
- * Sumber izin:
+ * Sumber izin (semua dibaca REAL-TIME dari MySQL — tanpa cache RAM):
  *  1. `user_whatsapp_numbers` → user AKTIF pemilik nomor:
  *     - role `admin` → semua perusahaan (`allowedCompanyIds = null`, `isAdmin = true`)
  *     - role `user`  → union `user_company_access` miliknya
- *  2. `company_whatsapp_whitelist.phone_number = <nomor>` (nomor eksternal per PT)
+ *  2. `users.whatsapp_number` (kolom lama, tetap dihormati sebagai cadangan)
+ *  3. `company_whatsapp_whitelist.phone_number = <nomor>` (nomor eksternal per PT)
  *
- * Nomor utama `628123456789` selalu Super Admin bot (semua perusahaan).
+ * Nomor utama Admin selalu Super Admin bot (semua perusahaan).
  * Nomor yang tidak terdaftar di mana pun → `allowedCompanyIds = []`.
  *
- * @returns {{ phone: string|null, isPrimaryAdmin: boolean, isAdmin: boolean, allowedCompanyIds: number[]|null }}
+ * @param {string|null} phoneInput Nomor / JID / hasil `resolveSenderPhone()`.
+ * @param {{ remoteJid?: string|null, lid?: string|null, phoneSource?: string|null }} [meta]
+ *        Konteks tambahan untuk log `[WA-ACCESS-CHECK]`.
+ * @returns {Promise<{ phone: string|null, isPrimaryAdmin: boolean, isAdmin: boolean, allowedCompanyIds: number[]|null }>}
  */
-export async function resolveWhatsappAccess(phoneInput) {
+export async function resolveWhatsappAccess(phoneInput, meta = {}) {
   const phone = normalizePhoneNumber(phoneInput);
-  if (!phone) return { phone: null, isPrimaryAdmin: false, isAdmin: false, allowedCompanyIds: [] };
+  const debugBase = {
+    remoteJid: meta.remoteJid ?? null,
+    lid: meta.lid ?? null,
+    phoneSource: meta.phoneSource ?? null,
+    phoneInput: phoneInput === null || phoneInput === undefined ? null : String(phoneInput),
+    phone: phone || null,
+  };
+
+  if (!phone) {
+    logWhatsappAccessCheck(
+      {
+        ...debugBase,
+        matchedNumbers: [],
+        matchedLegacyUsers: [],
+        whitelistCompanyIds: [],
+        userIds: [],
+        isAdmin: false,
+        isPrimaryAdmin: false,
+        allowedCompanyIds: [],
+      },
+      { force: true, reason: 'nomor pengirim tidak dapat dinormalkan (JID LID belum terpetakan ke PN?)' },
+    );
+    return { phone: null, isPrimaryAdmin: false, isAdmin: false, allowedCompanyIds: [] };
+  }
 
   if (phone === PRIMARY_WHATSAPP_NUMBER) {
+    logWhatsappAccessCheck({ ...debugBase, isPrimaryAdmin: true, isAdmin: true, allowedCompanyIds: 'ALL (nomor utama Admin)' });
     return { phone, isPrimaryAdmin: true, isAdmin: true, allowedCompanyIds: null };
   }
 
-  const [whitelistRows, ownerRows] = await Promise.all([
-    query('SELECT company_id FROM company_whatsapp_whitelist WHERE phone_number = ?', [phone]),
+  // Ketiga sumber izin dibaca langsung dari MySQL pada setiap pesan masuk.
+  // `TRIM()` menjaga pencocokan tetap benar bila ada spasi tersembunyi.
+  const [numberRows, legacyRows, whitelistRows] = await Promise.all([
     query(
-      `SELECT u.id AS user_id, u.role
+      `SELECT n.id, n.user_id, n.phone_number, n.label, n.is_default,
+              u.username, u.role, u.is_active
          FROM user_whatsapp_numbers n
          JOIN users u ON u.id = n.user_id
-        WHERE n.phone_number = ? AND u.is_active = 1`,
+        WHERE TRIM(n.phone_number) = ?`,
       [phone],
     ),
+    query(
+      `SELECT id AS user_id, username, role, is_active, whatsapp_number
+         FROM users
+        WHERE TRIM(whatsapp_number) = ?`,
+      [phone],
+    ),
+    query('SELECT company_id FROM company_whatsapp_whitelist WHERE TRIM(phone_number) = ?', [phone]),
   ]);
 
-  const ids = new Set();
-  for (const row of whitelistRows) {
-    const id = Number(row.company_id);
-    if (Number.isInteger(id) && id > 0) ids.add(id);
-  }
+  const matchedNumbers = numberRows.map((row) => ({
+    id: Number(row.id),
+    userId: Number(row.user_id),
+    phoneNumber: row.phone_number,
+    label: row.label ?? null,
+    isDefault: Boolean(row.is_default),
+    username: row.username,
+    role: row.role,
+    isActive: Boolean(Number(row.is_active)),
+  }));
+  const matchedLegacyUsers = legacyRows.map((row) => ({
+    userId: Number(row.user_id),
+    username: row.username,
+    role: row.role,
+    isActive: Boolean(Number(row.is_active)),
+  }));
+
+  const whitelistCompanyIds = whitelistRows
+    .map((row) => Number(row.company_id))
+    .filter((id) => Number.isInteger(id) && id > 0);
+
+  // Akun NONAKTIF tidak pernah memberi akses (is_active = 0 → diabaikan).
+  const activeOwners = [
+    ...matchedNumbers.filter((row) => row.isActive),
+    ...matchedLegacyUsers.filter((row) => row.isActive),
+  ];
 
   // Nomor milik akun admin → akses penuh ke semua perusahaan (termasuk /newcompany).
-  if (ownerRows.some((row) => row.role === 'admin')) {
+  if (activeOwners.some((row) => row.role === 'admin')) {
+    logWhatsappAccessCheck({
+      ...debugBase,
+      matchedNumbers,
+      matchedLegacyUsers,
+      whitelistCompanyIds,
+      userIds: [...new Set(activeOwners.map((row) => row.userId))],
+      isAdmin: true,
+      isPrimaryAdmin: false,
+      allowedCompanyIds: 'ALL (pemilik nomor ber-role admin)',
+    });
     return { phone, isPrimaryAdmin: false, isAdmin: true, allowedCompanyIds: null };
   }
 
-  const userIds = [...new Set(ownerRows.map((row) => Number(row.user_id)).filter((id) => id > 0))];
+  const ids = new Set(whitelistCompanyIds);
+  const userIds = [...new Set(activeOwners.map((row) => row.userId).filter((id) => Number.isInteger(id) && id > 0))];
+
   if (userIds.length) {
     const accessRows = await query(
       `SELECT company_id FROM user_company_access
@@ -283,20 +386,52 @@ export async function resolveWhatsappAccess(phoneInput) {
     }
   }
 
-  return { phone, isPrimaryAdmin: false, isAdmin: false, allowedCompanyIds: [...ids] };
+  const allowedCompanyIds = [...ids];
+  logWhatsappAccessCheck(
+    {
+      ...debugBase,
+      matchedNumbers,
+      matchedLegacyUsers,
+      whitelistCompanyIds,
+      userIds,
+      isAdmin: false,
+      isPrimaryAdmin: false,
+      allowedCompanyIds,
+    },
+    {
+      force: allowedCompanyIds.length === 0,
+      reason:
+        allowedCompanyIds.length === 0
+          ? 'nomor tidak ditemukan di user_whatsapp_numbers / users.whatsapp_number / company_whatsapp_whitelist'
+          : null,
+    },
+  );
+
+  return { phone, isPrimaryAdmin: false, isAdmin: false, allowedCompanyIds };
 }
 
-/** Helper bot: apakah nomor ini punya akses ke perusahaan tertentu? */
+
+/**
+ * Helper bot: apakah nomor ini punya akses ke perusahaan tertentu?
+ *
+ * PENTING: `allowedCompanyIds === null` berarti **tanpa batas** (admin/super
+ * admin). Jangan pakai `?? []` di sini — operator nullish akan mengubah `null`
+ * menjadi `[]` sehingga admin justru dianggap tidak punya akses apa pun.
+ */
 export function canWhatsappAccessCompany(access, companyId) {
-  const allowed = access?.allowedCompanyIds ?? [];
+  if (!access) return false;
+  const allowed = access.allowedCompanyIds;
   if (allowed === null) return true;
-  return allowed.includes(Number(companyId));
+  if (!Array.isArray(allowed)) return false;
+  return allowed.map((id) => Number(id)).includes(Number(companyId));
 }
 
 /** Helper bot: apakah nomor ini punya akses ke minimal satu perusahaan? */
 export function hasWhatsappAccess(access) {
-  const allowed = access?.allowedCompanyIds ?? [];
-  return allowed === null || (Array.isArray(allowed) && allowed.length > 0);
+  if (!access) return false;
+  const allowed = access.allowedCompanyIds;
+  if (allowed === null) return true; // admin / super admin → semua perusahaan
+  return Array.isArray(allowed) && allowed.length > 0;
 }
 
 /* ------------------------------------------------------------------ */

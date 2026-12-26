@@ -238,7 +238,9 @@ Kirim file apa pun (PDF, DOCX, XLSX, PPTX, gambar, video, audio, ZIP) ke nomor b
 | `/help` | Panduan singkat |
 | `/cancel` | Membatalkan sesi arsip yang sedang berjalan (atau balas `batal`) |
 
-> **Akses bot berbasis nomor.** Setiap pesan masuk diperiksa terhadap whitelist perusahaan (`company_whatsapp_whitelist`) dan nomor milik akun dashboard (`user_whatsapp_numbers`). Nomor yang belum terdaftar menerima balasan sopan dan file yang dikirim tidak disimpan. Perintah `/newcompany`, `/newcategory`, dan `/newfolder` hanya untuk nomor milik akun **Admin**; nomor User Biasa hanya melihat perusahaan yang ditugaskan padanya.
+> **Akses bot berbasis nomor.** Setiap pesan masuk diperiksa terhadap whitelist perusahaan (`company_whatsapp_whitelist`) dan nomor milik akun dashboard (`user_whatsapp_numbers`), dibaca langsung dari MySQL pada setiap pesan (tanpa cache) sehingga nomor yang baru ditambahkan di **Pengaturan Akun** langsung dikenali tanpa restart. Nomor yang belum terdaftar menerima balasan sopan dan file yang dikirim tidak disimpan. Perintah `/newcompany`, `/newcategory`, dan `/newfolder` hanya untuk nomor milik akun **Admin**; nomor User Biasa hanya melihat perusahaan yang ditugaskan padanya.
+>
+> **Dukungan JID LID.** WhatsApp kini mengalamatkan chat 1:1 memakai identitas tertaut (`…@lid`) yang tidak memuat nomor telepon. Bot meresolusi nomor pengirim dari JID telepon (`remoteJidAlt`/`remoteJid`), lalu dari pemetaan LID → nomor milik Baileys (`auth_info/lid-mapping-*`), lalu dari nomor yang tersimpan pada room percakapan — sehingga nomor yang sudah terdaftar tetap dikenali pada semua format JID.
 
 Contoh alur interaktif:
 
@@ -360,6 +362,7 @@ npm run migrate                 # jamin tabel riwayat chat + migrasi wa_* → wh
 npm run verify:whatsapp         # uji persistensi & deduplikasi riwayat chat (tanpa scan QR)
 npm run verify:search           # uji perintah /cari, kirim ulang file & persistensinya (tanpa scan QR)
 npm run verify:access           # uji RBAC, whitelist WhatsApp & multi-nomor akun (read-only)
+npm run verify:wa-lid           # uji akses bot untuk pengirim ber-JID LID (regresi whitelist)
 npm run dev                     # http://127.0.0.1:3333
 ```
 
@@ -483,6 +486,7 @@ WArsip/
 │   │   ├── scripts/verifyWhatsAppHistory.js  # uji persistensi & deduplikasi chat (npm run verify:whatsapp)
 │   │   ├── scripts/verifySearchCommand.js    # uji /cari + kirim ulang file + persistensi (npm run verify:search)
 │   │   ├── scripts/verifyAccessControl.js    # uji RBAC, whitelist WA & multi-nomor akun (npm run verify:access)
+│   │   ├── scripts/verifyWhatsappLidAccess.js  # uji akses bot untuk pengirim JID LID (npm run verify:wa-lid)
 │   │   ├── scripts/importBulkArchive.js      # import massal arsip dari manifest JSON (idempoten, --dry-run)
 │   │   ├── plugins/auth.js      # JWT HttpOnly cookie + authenticate + requireAdmin
 │   │   ├── realtime/socket.js   # Socket.IO + autentikasi handshake

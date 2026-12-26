@@ -48,6 +48,56 @@ export function isValidPhoneNumber(input) {
   return normalizePhoneNumber(input) !== null;
 }
 
+/* ------------------------------------------------------------------ */
+/* Helper JID WhatsApp (Baileys)                                       */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Sufiks JID yang memuat **nomor telepon** (PN).
+ * `@hosted` dipakai Baileys untuk PN ber-domain hosted.
+ */
+export const PN_JID_SUFFIXES = ['@s.whatsapp.net', '@c.us', '@hosted'];
+
+/** Sufiks JID identitas tertaut (LID) — bukan nomor telepon. */
+export const LID_JID_SUFFIX = '@lid';
+
+/** Apakah JID berformat nomor telepon (bukan LID / grup / broadcast)? */
+export function isPhoneJid(jid) {
+  const value = String(jid ?? '').trim();
+  return Boolean(value) && PN_JID_SUFFIXES.some((suffix) => value.endsWith(suffix));
+}
+
+/** Apakah JID berformat LID (`…@lid`)? */
+export function isLidJid(jid) {
+  return String(jid ?? '').trim().endsWith(LID_JID_SUFFIX);
+}
+
+/**
+ * Ambil nomor (digit) dari JID berformat telepon.
+ * Mengembalikan `null` untuk JID LID / grup / broadcast / input kosong.
+ *
+ * Contoh:
+ *   628123456789@s.whatsapp.net    → 628123456789
+ *   628123456789:12@s.whatsapp.net → 628123456789
+ *   85960196907082@lid              → null (perlu dipetakan ke PN)
+ */
+export function phoneFromJid(jid) {
+  if (!isPhoneJid(jid)) return null;
+  const local = String(jid)
+    .trim()
+    .split('@')[0]
+    .replace(/:\d+$/, '')
+    .replace(/\D/g, '');
+  return local || null;
+}
+
+/** Ambil JID LID (`…@lid`) dari input; `null` bila bukan LID. */
+export function lidFromJid(jid) {
+  const value = String(jid ?? '').trim();
+  if (!value.endsWith(LID_JID_SUFFIX)) return null;
+  return value;
+}
+
 /** Tampilan ramah untuk UI: 628123456789 → 0812-3456-7890. */
 export function formatPhoneForDisplay(input) {
   const normalized = normalizePhoneNumber(input);

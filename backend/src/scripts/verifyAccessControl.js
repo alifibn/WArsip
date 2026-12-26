@@ -14,7 +14,9 @@
 import { closePool, query, queryOne } from '../db/pool.js';
 import { normalizePhoneNumber } from '../utils/phone.js';
 import {
+  canWhatsappAccessCompany,
   getAllowedCompanyIds,
+  hasWhatsappAccess,
   MAX_WHATSAPP_NUMBERS_PER_USER,
   PRIMARY_COMPANY_NAME,
   PRIMARY_WHATSAPP_NUMBER,
@@ -85,6 +87,23 @@ async function main() {
   check(
     'Nomor asing tidak punya akses ([])',
     Array.isArray(stranger.allowedCompanyIds) && stranger.allowedCompanyIds.length === 0,
+  );
+
+  // Regresi: `allowedCompanyIds = null` berarti TANPA BATAS. Helper bot tidak
+  // boleh memperlakukan null sebagai "tidak punya akses" (bug operator `?? []`).
+  console.log('\n=== 4b. Helper akses bot (null = semua perusahaan) ===');
+  check('hasWhatsappAccess(admin/super admin) = true', hasWhatsappAccess(primary) === true);
+  check('hasWhatsappAccess(nomor asing) = false', hasWhatsappAccess(stranger) === false);
+  check('hasWhatsappAccess(null) = false', hasWhatsappAccess(null) === false);
+  check('canWhatsappAccessCompany(admin, id apa pun) = true', canWhatsappAccessCompany(primary, 999999) === true);
+  check('canWhatsappAccessCompany(asing, id apa pun) = false', canWhatsappAccessCompany(stranger, 1) === false);
+  check(
+    'canWhatsappAccessCompany({allowedCompanyIds:null}) = true',
+    canWhatsappAccessCompany({ allowedCompanyIds: null }, 123) === true,
+  );
+  check(
+    'canWhatsappAccessCompany({allowedCompanyIds:[2]}, 2) = true',
+    canWhatsappAccessCompany({ allowedCompanyIds: [2] }, 2) === true,
   );
 
   console.log('\n=== 5. Aturan keras: AIG hanya untuk nomor yang di-whitelist / admin ===');

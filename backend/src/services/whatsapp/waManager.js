@@ -377,6 +377,8 @@ async function startSocket({ source = 'manual' } = {}) {
         'creds.update',
         () => {
           saveCreds().catch((error) => waLogger.warn({ err: error?.message }, 'Gagal menyimpan creds WhatsApp'));
+          // Detail akun (socket.user / creds.me) kadang baru tersedia setelah creds tersimpan.
+          refreshConnectedUser(socket);
         },
       ],
       [
@@ -455,19 +457,38 @@ async function handleConnectionUpdate(socket, update) {
   }
 }
 
+/**
+ * Bentuk info akun bot dari socket Baileys.
+ * `socket.user` bisa belum terisi tepat saat event `connection.update: open`;
+ * `authState.creds.me` dipakai sebagai cadangan agar UI tidak pernah berhenti
+ * di "Terhubung, memuat detail akun…".
+ */
+function resolveSocketUser(socket) {
+  const me = socket?.user || socket?.authState?.creds?.me || null;
+  const rawId = me?.id || '';
+  const normalized = rawId ? jidNormalizedUser(rawId) : '';
+  // Hanya JID berformat nomor telepon yang ditampilkan sebagai nomor akun.
+  const isPhoneJid = /@(s\.whatsapp\.net|c\.us|hosted)$/.test(normalized);
+  const number = isPhoneJid ? normalized.split('@')[0].split(':')[0].replace(/\D/g, '') || null : null;
+  const name = me?.name || me?.verifiedName || (number ? `+${number}` : 'WhatsApp');
+  return { id: rawId, number, name };
+}
+
+/** Segarkan detail akun bot begitu creds/user tersedia (status tetap `connected`). */
+function refreshConnectedUser(socket) {
+  if (sock !== socket || state.status !== STATUS.CONNECTED) return;
+  const user = resolveSocketUser(socket);
+  if (!user.id) return;
+  if (state.user?.id === user.id && state.user?.number === user.number && state.user?.name === user.name) return;
+  updateStatus({ user });
+}
+
 async function handleConnectionOpen(socket) {
   if (sock !== socket) return;
   reconnectAttempt = 0;
   restartRequiredStreak = 0;
 
-  const rawId = socket.user?.id || '';
-  const normalized = rawId ? jidNormalizedUser(rawId) : '';
-  const number = normalized ? normalized.split('@')[0].split(':')[0].replace(/\D/g, '') : null;
-  const user = {
-    id: rawId,
-    number,
-    name: socket.user?.name || socket.user?.verifiedName || (number ? `+${number}` : 'WhatsApp'),
-  };
+  const user = resolveSocketUser(socket);
 
   setActiveSocket(socket);
   updateStatus({

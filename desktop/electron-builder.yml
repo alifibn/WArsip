@@ -11,8 +11,8 @@ directories:
   buildResources: build
 
 # Hanya file aplikasi Electron yang ikut ke dalam asar.
-# Daftar ini bersifat whitelist, jadi file sampah/sensitif
-# (docs/obsidian/, .env*, storage/, auth_info*, .git, *.log) tidak pernah ikut —
+# Daftar ini bersifat whitelist, jadi file sampah/sensitif di luar daftar
+# (catatan lokal, .env*, storage/, auth_info*, .git, *.log) tidak pernah ikut —
 # pengecualian di bawah ditulis eksplisit sebagai pengaman tambahan.
 files:
   - main.js

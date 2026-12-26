@@ -27,13 +27,24 @@ function serializeTreeFile(row) {
 /**
  * Bangun pohon arsip lengkap: Perusahaan → Kategori → Folder → Subfolder → File.
  * Setiap node punya fileCount & totalSize (termasuk turunan) untuk ditampilkan di tree view.
+ *
+ * `allowedCompanyIds` (opsional): `null`/undefined = tanpa batas (admin),
+ * array = hanya perusahaan tersebut yang dibangun (RBAC user & bot WhatsApp).
  */
-export async function getArchiveTree({ includeFiles = true, companyId = null } = {}) {
+export async function getArchiveTree({ includeFiles = true, companyId = null, allowedCompanyIds = null } = {}) {
   const index = await loadDirectoryIndex();
   const fileRows = await query(
     `SELECT id, company_id, category_id, folder_id, display_name, extension, kind, size_bytes, thumbnail_file, created_at
      FROM files ORDER BY display_name ASC`,
   );
+
+  const allowedSet =
+    Array.isArray(allowedCompanyIds) ? new Set(allowedCompanyIds.map((id) => Number(id))) : null;
+  const isCompanyVisible = (id) => {
+    if (companyId && Number(companyId) !== Number(id)) return false;
+    if (!allowedSet) return true;
+    return allowedSet.has(Number(id));
+  };
 
   const filesByFolder = new Map();
   const filesByCategoryRoot = new Map();
@@ -121,7 +132,7 @@ export async function getArchiveTree({ includeFiles = true, companyId = null } =
   };
 
   const companyNodes = index.companies
-    .filter((company) => !companyId || Number(companyId) === company.id)
+    .filter((company) => isCompanyVisible(company.id))
     .map((company) => {
       const categories = index
         .categoriesByCompany(company.id)
@@ -147,13 +158,10 @@ export async function getArchiveTree({ includeFiles = true, companyId = null } =
       };
     });
 
-  const scopeCategories = index.categories.filter(
-    (category) => !companyId || Number(companyId) === category.companyId,
-  );
+  const scopeCategories = index.categories.filter((category) => isCompanyVisible(category.companyId));
   const scopeFolders = index.folders.filter((folder) => {
-    if (!companyId) return true;
     const category = index.categoryById.get(folder.categoryId);
-    return Number(companyId) === category?.companyId;
+    return category ? isCompanyVisible(category.companyId) : false;
   });
 
   return {

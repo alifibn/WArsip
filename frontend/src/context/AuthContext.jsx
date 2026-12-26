@@ -51,7 +51,17 @@ export function AuthProvider({ children }) {
     }
   };
 
-  return <AuthContext.Provider value={{ admin, loading, login, logout }}>{children}</AuthContext.Provider>;
+  // Role dibaca ulang dari backend pada setiap /auth/me & login.
+  const isAdmin = admin?.role === 'admin';
+  const displayName = admin?.fullName || admin?.username || '';
+
+  return (
+    <AuthContext.Provider
+      value={{ admin, user: admin, isAdmin, displayName, role: admin?.role || null, loading, login, logout }}
+    >
+      {children}
+    </AuthContext.Provider>
+  );
 }
 
 export function useAuth() {

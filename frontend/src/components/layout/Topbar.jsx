@@ -4,17 +4,18 @@ import { useAuth } from '../../context/AuthContext';
 import { useRealtime } from '../../context/RealtimeContext';
 import { useTheme } from '../../context/ThemeContext';
 import { PAGE_META } from '../../lib/navigation';
-import { initials, isWhatsAppBusy, WHATSAPP_STATUS_META, whatsappTone } from '../../lib/format';
+import { isWhatsAppBusy, WHATSAPP_STATUS_META, whatsappTone } from '../../lib/format';
 import { cn } from '../../lib/cn';
 import { Button } from '../ui/Button';
 import { StatusDot } from '../ui/StatusDot';
+import { ProfileMenu } from './ProfileMenu';
 
 export function Topbar({ onOpenMobile }) {
   const location = useLocation();
   const meta = PAGE_META[location.pathname] || { title: 'WArsip', section: 'Workspace' };
   const { theme, toggleTheme } = useTheme();
   const { whatsapp, connected } = useRealtime();
-  const { admin } = useAuth();
+  const { isAdmin } = useAuth();
 
   const whatsappMeta = WHATSAPP_STATUS_META[whatsapp.status] || WHATSAPP_STATUS_META.disconnected;
   const tone = whatsappTone(whatsapp.status);
@@ -41,16 +42,18 @@ export function Topbar({ onOpenMobile }) {
         </div>
 
         <div className="flex items-center gap-2">
-          <Link
-            to="/whatsapp"
-            className="hidden items-center gap-2 rounded-full border border-line bg-surface px-3 py-1.5 text-[11px] text-muted transition-colors hover:border-line-strong hover:text-ink sm:flex"
-            title={whatsapp.lastError || whatsappMeta.label}
-          >
-            <StatusDot tone={tone} pulse={isWhatsAppBusy(whatsapp.status)} />
-            <span className="max-w-[170px] truncate">
-              {whatsapp.status === 'connected' && whatsapp.user ? whatsapp.user.name : whatsappMeta.label}
-            </span>
-          </Link>
+          {isAdmin ? (
+            <Link
+              to="/whatsapp"
+              className="hidden items-center gap-2 rounded-full border border-line bg-surface px-3 py-1.5 text-[11px] text-muted transition-colors hover:border-line-strong hover:text-ink sm:flex"
+              title={whatsapp.lastError || whatsappMeta.label}
+            >
+              <StatusDot tone={tone} pulse={isWhatsAppBusy(whatsapp.status)} />
+              <span className="max-w-[170px] truncate">
+                {whatsapp.status === 'connected' && whatsapp.user ? whatsapp.user.name : whatsappMeta.label}
+              </span>
+            </Link>
+          ) : null}
 
           <span
             className="hidden items-center gap-1.5 rounded-full border border-line bg-surface px-2.5 py-1.5 font-mono text-[9px] uppercase tracking-[0.16em] text-faint md:flex"
@@ -74,12 +77,7 @@ export function Topbar({ onOpenMobile }) {
             Unggah
           </Button>
 
-          <span
-            className="hidden h-9 w-9 items-center justify-center rounded-full border border-line bg-surface text-[11px] font-semibold text-ink-soft sm:flex"
-            title={admin?.username || 'admin'}
-          >
-            {initials(admin?.username || 'A')}
-          </span>
+          <ProfileMenu />
         </div>
       </div>
     </header>

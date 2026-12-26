@@ -135,11 +135,11 @@ export default function LoginPage() {
         </div>
 
         <div className="mx-auto flex w-full max-w-sm flex-1 flex-col justify-center py-12">
-          <p className="font-mono text-[10px] uppercase tracking-[0.24em] text-faint">Administrator</p>
+          <p className="font-mono text-[10px] uppercase tracking-[0.24em] text-faint">Akun WArsip</p>
           <h2 className="mt-2 text-[27px] font-semibold tracking-[-0.02em] text-ink">Masuk ke WArsip</h2>
           <p className="mt-2 text-sm leading-relaxed text-muted">
-            Gunakan akun administrator yang tersimpan aman di database. Tidak ada registrasi publik; password dapat
-            diubah dari halaman Pengaturan.
+            Gunakan akun yang diberikan Admin (admin atau user biasa). Tidak ada registrasi publik; akses perusahaan
+            diatur per akun dan password dapat diubah dari halaman Pengaturan.
           </p>
 
           <form onSubmit={submit} className="mt-7 space-y-4">

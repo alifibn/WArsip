@@ -270,6 +270,39 @@ export function buildResendCaption(file = {}) {
 }
 
 
+/* ------------------------------------------------------------------ */
+/* Access control bot WhatsApp (whitelist nomor per perusahaan)        */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Penolakan sopan untuk nomor yang belum terdaftar di whitelist.
+ * Pesan ini WAJIB tetap tercatat di `whatsapp_messages` (dikirim via sendBotReply).
+ */
+export function buildWhatsappAccessDeniedMessage({ isMedia = false } = {}) {
+  const lines = [
+    'Maaf, nomor WhatsApp Anda belum terdaftar dalam whitelist akses arsip WArsip.',
+    'Hubungi Admin untuk mendapatkan akses.',
+  ];
+  if (isMedia) lines.push('', 'File yang Anda kirim tidak disimpan.');
+  return lines.join('\n');
+}
+
+/** Penolakan untuk perintah yang hanya boleh dijalankan nomor Admin/Super Admin. */
+export function buildWhatsappAdminOnlyMessage(command) {
+  return [
+    `Perintah /${command} hanya dapat dijalankan oleh Admin WArsip.`,
+    'Hubungi Admin jika Anda memerlukan perusahaan atau folder baru.',
+  ].join('\n');
+}
+
+/** Penolakan ketika nomor punya akses tetapi perusahaan target berada di luar aksesnya. */
+export function buildWhatsappCompanyAccessDeniedMessage() {
+  return [
+    'Anda tidak memiliki akses ke perusahaan ini.',
+    'Ketik /folders atau /companies untuk melihat perusahaan yang tersedia untuk nomor Anda.',
+  ].join('\n');
+}
+
 export function buildHelpMessage() {
   return [
     '*WArsip — Panduan Perintah*',

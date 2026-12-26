@@ -1,5 +1,5 @@
 import { logActivity } from '../services/activityService.js';
-import { changeAdminPassword } from '../services/adminAuthService.js';
+import { changePasswordForUser } from '../services/adminAuthService.js';
 import { getSettingsMap, updateSettings } from '../services/settingsService.js';
 
 function toBotPayload(map) {
@@ -14,12 +14,14 @@ function toBotPayload(map) {
 export default async function settingsRoutes(fastify) {
   fastify.addHook('preHandler', fastify.authenticate);
 
+  // Konfigurasi bot bersifat baca-saja untuk semua user (dipakai halaman Unggah).
   fastify.get('/', async () => {
     const map = await getSettingsMap();
     return { bot: toBotPayload(map) };
   });
 
-  fastify.put('/', async (request) => {
+  // Mengubah pengaturan GLOBAL bot WhatsApp hanya untuk admin.
+  fastify.put('/', { preHandler: [fastify.requireAdmin] }, async (request) => {
     const body = request.body || {};
     const patch = {};
     if (body.botName !== undefined) patch.bot_name = body.botName;
@@ -37,10 +39,12 @@ export default async function settingsRoutes(fastify) {
     return { bot: toBotPayload(map) };
   });
 
-  // Ubah password admin — verifikasi bcrypt terhadap hash di MySQL, lalu simpan hash baru.
+  // Ubah password akun sendiri (admin maupun user biasa).
   fastify.put('/password', { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } }, async (request) => {
     const body = request.body || {};
-    const result = await changeAdminPassword({
+    const result = await changePasswordForUser({
+      userId: request.user?.id ?? null,
+      username: request.user?.username || 'admin',
       currentPassword: body.currentPassword,
       newPassword: body.newPassword,
       actor: request.user?.username || 'admin',
@@ -48,3 +52,4 @@ export default async function settingsRoutes(fastify) {
     return result;
   });
 }
+

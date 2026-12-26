@@ -1,4 +1,6 @@
 import activitiesRoutes from './activities.js';
+import accountRoutes from './account.js';
+import adminRoutes from './admin.js';
 import authRoutes from './auth.js';
 import categoriesRoutes from './categories.js';
 import companiesRoutes from './companies.js';
@@ -16,6 +18,8 @@ export default async function registerRoutes(fastify) {
   await fastify.register(healthRoutes);
   await fastify.register(systemRoutes, { prefix: '/system' });
   await fastify.register(authRoutes, { prefix: '/auth' });
+  await fastify.register(accountRoutes, { prefix: '/account' });
+  await fastify.register(adminRoutes, { prefix: '/admin' });
   await fastify.register(companiesRoutes, { prefix: '/companies' });
   await fastify.register(dashboardRoutes, { prefix: '/dashboard' });
   await fastify.register(categoriesRoutes, { prefix: '/categories' });

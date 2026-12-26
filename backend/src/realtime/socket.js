@@ -38,8 +38,10 @@ export function initSocket(fastify) {
       const token = cookies[AUTH_COOKIE] || socket.handshake.auth?.token;
       if (!token) return next(new Error('unauthorized'));
       const payload = fastify.jwt.verify(token);
-      if (payload?.role !== 'admin') return next(new Error('unauthorized'));
-      socket.data.user = { username: payload.username };
+      // Admin & user biasa boleh menerima event realtime (payload hanya id/aksi,
+      // data arsip tetap difilter per-endpoint sesuai RBAC).
+      if (!['admin', 'user'].includes(payload?.role)) return next(new Error('unauthorized'));
+      socket.data.user = { username: payload.username, role: payload.role };
       return next();
     } catch {
       return next(new Error('unauthorized'));

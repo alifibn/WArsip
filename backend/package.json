@@ -12,6 +12,7 @@
     "migrate": "node src/db/migrate.js",
     "verify:whatsapp": "node src/scripts/verifyWhatsAppHistory.js",
     "verify:search": "node src/scripts/verifySearchCommand.js",
+    "verify:access": "node src/scripts/verifyAccessControl.js",
     "hash-password": "node src/scripts/hashPassword.js"
   },
   "dependencies": {

@@ -11,6 +11,11 @@ import {
   storageRelative,
 } from '../../utils/paths.js';
 import { ingestFile } from '../fileService.js';
+import {
+  canWhatsappAccessCompany,
+  hasWhatsappAccess,
+  resolveWhatsappAccess,
+} from '../accessControlService.js';
 import { findCompanyMatches, parseSearchQuery, searchArchivedFiles, SEARCH_RESULT_LIMIT } from '../fileSearchService.js';
 import { createCategory, createFolderByPath } from '../folderService.js';
 import { createCompany } from '../companyService.js';
@@ -33,6 +38,9 @@ import {
   buildSearchNotFoundMessage,
   buildSearchResultsMessage,
   buildSearchUsageMessage,
+  buildWhatsappAccessDeniedMessage,
+  buildWhatsappAdminOnlyMessage,
+  buildWhatsappCompanyAccessDeniedMessage,
   formatBytes,
   resolveCompanySelection,
   resolveFolderSelection,
@@ -75,9 +83,9 @@ const SEARCH_RESEND_MAX_BYTES = 100 * 1024 * 1024;
 
 const EMPTY_TREE = { companies: [], totals: { companies: 0, categories: 0, folders: 0, files: 0, sizeBytes: 0 } };
 
-async function loadArchiveTree(companyId = null) {
+async function loadArchiveTree(companyId = null, allowedCompanyIds = null) {
   try {
-    return await getArchiveTree({ includeFiles: false, companyId });
+    return await getArchiveTree({ includeFiles: false, companyId, allowedCompanyIds });
   } catch {
     return EMPTY_TREE;
   }
@@ -92,16 +100,29 @@ function scopedCompanyTree(tree, companyId) {
   };
 }
 
-async function findCompanyStrict(nameOrSlug) {
-  const tree = await loadArchiveTree();
+/**
+ * Cari perusahaan di pohon yang SUDAH difilter akses nomor pengirim.
+ * Bila perusahaan ada di database tetapi tidak termasuk akses nomor ini,
+ * hasilnya error "tidak memiliki akses" (bukan sekadar "tidak ditemukan").
+ */
+async function findCompanyStrict(nameOrSlug, allowedCompanyIds = null) {
   const needle = String(nameOrSlug || '').trim().toLowerCase();
-  const company =
-    (tree.companies || []).find((item) => item.name.toLowerCase() === needle) ||
-    (tree.companies || []).find((item) => String(item.slug || '').toLowerCase() === needle) ||
-    (tree.companies || []).find((item) => String(item.shortName || '').toLowerCase() === needle) ||
-    null;
-  if (!company) throw new Error(`Perusahaan "${nameOrSlug}" tidak ditemukan`);
-  return company;
+  const matchesName = (item) =>
+    item.name.toLowerCase() === needle ||
+    String(item.slug || '').toLowerCase() === needle ||
+    String(item.shortName || '').toLowerCase() === needle;
+
+  const scopedTree = await loadArchiveTree(null, allowedCompanyIds);
+  const company = (scopedTree.companies || []).find(matchesName) || null;
+  if (company) return company;
+
+  if (Array.isArray(allowedCompanyIds)) {
+    const globalTree = await loadArchiveTree();
+    if ((globalTree.companies || []).some(matchesName)) {
+      throw new Error('Anda tidak memiliki akses ke perusahaan ini');
+    }
+  }
+  throw new Error(`Perusahaan "${nameOrSlug}" tidak ditemukan`);
 }
 
 export function setActiveSocket(socket) {
@@ -282,21 +303,26 @@ function setSearchSession(chat, parsed, { total, files }) {
 }
 
 /** Perintah `/cari` (alias `/search`, `/find`): cari file arsip di MySQL lalu balas daftar bernomor. */
-async function handleSearchCommand(chat, args) {
+async function handleSearchCommand(chat, args, access = null) {
   const parsed = parseSearchQuery(args);
   if (parsed.empty) {
     await sendBotReply(chat, buildSearchUsageMessage());
     return;
   }
 
-  let companyIds = null;
+  const allowed = access?.allowedCompanyIds ?? null;
+  const allowedSet = Array.isArray(allowed) ? new Set(allowed.map(Number)) : null;
+
+  let companyIds = allowedSet ? [...allowedSet] : null;
   if (parsed.company) {
     const matches = await findCompanyMatches(parsed.company);
-    if (!matches.length) {
+    const scoped = allowedSet ? matches.filter((company) => allowedSet.has(Number(company.id))) : matches;
+    if (!scoped.length) {
+      // Nomor tanpa akses tidak diberi petunjuk bahwa perusahaan itu ada.
       await sendBotReply(chat, buildSearchCompanyNotFoundMessage(parsed.company));
       return;
     }
-    companyIds = matches.map((company) => company.id);
+    companyIds = scoped.map((company) => company.id);
   }
 
   const { total, files } = await searchArchivedFiles({
@@ -317,7 +343,7 @@ async function handleSearchCommand(chat, args) {
 }
 
 /** Balasan nomor dari daftar hasil `/cari` → kirim ulang file fisik ke chat. */
-async function handleSearchResultSelection(chat, session, normalized) {
+async function handleSearchResultSelection(chat, session, normalized, access = null) {
   const results = session.results || [];
   const match = /^(\d{1,2})$/.exec(normalized);
   if (!match) {
@@ -340,6 +366,12 @@ async function handleSearchResultSelection(chat, session, normalized) {
     return;
   }
   armSessionTimer(chat.jid, 'search_results', SEARCH_SESSION_TTL_SECONDS);
+
+  // Validasi ulang kepemilikan perusahaan file (akses bisa dicabut di tengah sesi).
+  if (!canWhatsappAccessCompany(access, file.companyId)) {
+    await sendBotReply(chat, buildWhatsappCompanyAccessDeniedMessage());
+    return;
+  }
 
   // Validasi path (anti path traversal): resolveStoredPath menolak `..` dan
   // memastikan path tetap berada di dalam STORAGE_ROOT.
@@ -455,6 +487,24 @@ async function handleIncomingMedia(socket, msg, context, content) {
     mediaName = defaultMediaName(content.messageType, content.mime);
   }
 
+  // Whitelist WhatsApp: nomor tanpa akses perusahaan mana pun tidak boleh mengarsipkan.
+  // Metadata pesan tetap dicatat agar Admin bisa memantau percobaan akses.
+  if (!hasWhatsappAccess(context.access)) {
+    const stored = await insertMessage({
+      chatId: chat.id,
+      senderType: 'user',
+      type: content.messageType,
+      body: content.caption || null,
+      mediaName,
+      mediaMime: content.mime || null,
+      mediaSize: declaredSize || null,
+      waMessageId: msg.key?.id || null,
+    });
+    if (stored.duplicate) return;
+    await sendBotReply(chat, buildWhatsappAccessDeniedMessage({ isMedia: true }));
+    return;
+  }
+
   if (declaredSize > maxBytes) {
     const stored = await insertMessage({
       chatId: chat.id,
@@ -555,7 +605,7 @@ async function handleIncomingMedia(socket, msg, context, content) {
   });
   armSessionTimer(remoteJid, 'awaiting_company', botConfig.sessionTimeoutSeconds);
 
-  const tree = await loadArchiveTree();
+  const tree = await loadArchiveTree(null, context.access.allowedCompanyIds);
   await sendBotReply(chat, buildCompanyPrompt({ originalName: mediaName, sizeBytes: buffer.length, tree }));
 }
 
@@ -563,6 +613,16 @@ async function finalizeSession(key, customName, { auto = false } = {}) {
   const session = cancelSession(key);
   if (!session) return;
   const chat = { id: session.chatId, jid: session.jid };
+
+  // Validasi ulang akses saat penyimpanan (nomor bisa dicabut di tengah sesi).
+  const access = await resolveWhatsappAccess(session.senderNumber);
+  if (!hasWhatsappAccess(access) || !canWhatsappAccessCompany(access, session.companyId)) {
+    await safeUnlink(session.inboxAbs);
+    await updateMessageMedia(session.messageId, null);
+    await sendBotReply(chat, buildWhatsappCompanyAccessDeniedMessage());
+    return;
+  }
+
   try {
     const file = await ingestFile({
       sourcePath: session.inboxAbs,
@@ -606,6 +666,18 @@ async function handleIncomingText(socket, msg, context, text) {
   // Pesan yang sama terkirim ulang (reconnect / history sync) → jangan balas dua kali.
   if (stored.duplicate) return;
 
+  // Whitelist WhatsApp: nomor yang belum terdaftar hanya menerima pesan penolakan
+  // sopan (tetap tercatat di MySQL agar Admin dapat memantau). Sesi tertunda dibatalkan.
+  if (!hasWhatsappAccess(context.access)) {
+    const pending = cancelSession(remoteJid);
+    if (pending?.inboxAbs) {
+      await safeUnlink(pending.inboxAbs);
+      await updateMessageMedia(pending.messageId, null);
+    }
+    await sendBotReply(chat, buildWhatsappAccessDeniedMessage());
+    return;
+  }
+
   const botConfig = await getBotConfig();
   const session = sessions.get(remoteJid);
   const commandMatch = /^\/([a-zA-Z0-9_]+)(?:\s|$)/.exec(normalized);
@@ -639,15 +711,20 @@ async function handleIncomingText(socket, msg, context, text) {
     }
 
     if (session.step === 'search_results') {
-      await handleSearchResultSelection(chat, session, normalized);
+      await handleSearchResultSelection(chat, session, normalized, context.access);
       return;
     }
 
     if (session.step === 'awaiting_company') {
-      const tree = await loadArchiveTree();
+      const tree = await loadArchiveTree(null, context.access.allowedCompanyIds);
       const selection = resolveCompanySelection(tree, normalized);
       if (selection.error) {
         await sendBotReply(chat, buildInvalidCompanyMessage(selection.error, tree));
+        return;
+      }
+      // Lapis kedua: pastikan perusahaan terpilih memang dalam akses nomor ini.
+      if (!canWhatsappAccessCompany(context.access, selection.companyId)) {
+        await sendBotReply(chat, buildWhatsappCompanyAccessDeniedMessage());
         return;
       }
       session.companyId = selection.companyId;
@@ -661,7 +738,7 @@ async function handleIncomingText(socket, msg, context, text) {
     }
 
     if (session.step === 'awaiting_folder') {
-      const tree = await loadArchiveTree(session.companyId);
+      const tree = await loadArchiveTree(session.companyId, context.access.allowedCompanyIds);
       const scoped = scopedCompanyTree(tree, session.companyId);
       const selection = resolveFolderSelection(scoped, normalized, { prefix: session.companyName || '' });
       if (selection.error) {
@@ -712,26 +789,39 @@ async function handleCommand(chat, rawText, context) {
   const command = match[1].toLowerCase();
   const args = (match[2] || '').trim();
   const actor = `${context.senderName} (WhatsApp)`;
+  const allowedCompanyIds = context.access?.allowedCompanyIds ?? null;
 
   if (['help', 'start', 'menu'].includes(command)) {
-    await sendBotReply(chat, buildHelpMessage());
+    const help = buildHelpMessage();
+    // Nomor non-admin diberi catatan agar tidak mencoba perintah admin-only.
+    await sendBotReply(
+      chat,
+      context.access?.isAdmin
+        ? help
+        : `${help}\n\nCatatan: /newcompany hanya dapat dijalankan oleh Admin WArsip.`,
+    );
     return;
   }
   if (command === 'folders') {
-    const tree = await loadArchiveTree();
+    const tree = await loadArchiveTree(null, allowedCompanyIds);
     await sendBotReply(chat, buildFolderTreeMessage(tree));
     return;
   }
   if (SEARCH_COMMANDS.has(command)) {
-    await handleSearchCommand(chat, args);
+    await handleSearchCommand(chat, args, context.access);
     return;
   }
   if (command === 'companies') {
-    const tree = await loadArchiveTree();
+    const tree = await loadArchiveTree(null, allowedCompanyIds);
     await sendBotReply(chat, buildCompaniesMessage(tree));
     return;
   }
   if (command === 'newcompany') {
+    // Hanya nomor Admin (pemilik akun role admin) yang boleh membuat perusahaan baru.
+    if (!context.access?.isAdmin) {
+      await sendBotReply(chat, buildWhatsappAdminOnlyMessage('newcompany'));
+      return;
+    }
     if (!args) {
       await sendBotReply(
         chat,
@@ -763,12 +853,19 @@ async function handleCommand(chat, rawText, context) {
       let company = null;
       let categoryName = parts[0];
       if (parts.length >= 2) {
-        company = await findCompanyStrict(parts[0]);
+        // Dibatasi pada perusahaan yang boleh diakses nomor pengirim.
+        company = await findCompanyStrict(parts[0], allowedCompanyIds);
         categoryName = parts.slice(1).join('/');
       } else {
-        const tree = await loadArchiveTree();
-        if (!tree.companies.length) throw new Error('Belum ada perusahaan. Buat dulu dengan /newcompany');
+        const tree = await loadArchiveTree(null, allowedCompanyIds);
+        if (!tree.companies.length) {
+          throw new Error('Belum ada perusahaan yang dapat Anda akses');
+        }
         company = tree.companies[0];
+      }
+      if (!canWhatsappAccessCompany(context.access, company.id)) {
+        await sendBotReply(chat, buildWhatsappCompanyAccessDeniedMessage());
+        return;
       }
       const category = await createCategory({ companyId: company.id, name: categoryName, actor });
       await sendBotReply(chat, `Kategori "${category.name}" berhasil dibuat.\nPath: ${category.path}`);
@@ -789,7 +886,8 @@ async function handleCommand(chat, rawText, context) {
     try {
       // Bentuk lengkap diawali nama perusahaan; bentuk singkat langsung nama kategori.
       // Seluruh rantai induk yang belum ada dibuat otomatis (tanpa batas kedalaman).
-      const tree = await getArchiveTree({ includeFiles: false });
+      // Pohon di sini sudah difilter sehingga perusahaan di luar akses nomor tidak dikenali.
+      const tree = await loadArchiveTree(null, allowedCompanyIds);
       const firstPart = parts[0].toLowerCase();
       const companyMatch = tree.companies.find((company) =>
         [company.name, company.slug, company.shortName]
@@ -808,7 +906,13 @@ async function handleCommand(chat, rawText, context) {
         await sendBotReply(chat, 'Nama subfolder wajib diisi.\nContoh: /newfolder Keuangan/2026/Q4/Desember');
         return;
       }
-      const folder = await createFolderByPath({ companyName, categoryName, segments, actor });
+      const folder = await createFolderByPath({
+        companyName,
+        categoryName,
+        segments,
+        actor,
+        allowedCompanyIds,
+      });
       await sendBotReply(chat, `Folder berhasil dibuat.\nPath: ${folder.path}`);
     } catch (error) {
       await sendBotReply(chat, `Gagal membuat folder: ${error.message}`);
@@ -868,7 +972,10 @@ async function handleSingleMessage(socket, msg) {
   const phone = extractPhone(msg.key);
   const senderName = (msg.pushName || '').trim() || (phone ? `+${phone}` : 'Kontak WhatsApp');
   const chat = await upsertChat({ jid: remoteJid, name: senderName, phone, isGroup: false });
-  const context = { remoteJid, chat, senderName, senderNumber: phone };
+  // Whitelist WhatsApp: tentukan perusahaan yang boleh diakses nomor pengirim.
+  // `allowedCompanyIds === null` berarti nomor Super Admin (semua perusahaan).
+  const access = await resolveWhatsappAccess(phone);
+  const context = { remoteJid, chat, senderName, senderNumber: phone, access };
 
   if (content.kind === 'text') {
     await handleIncomingText(socket, msg, context, content.text);
@@ -886,6 +993,10 @@ async function handleSingleMessage(socket, msg) {
     waMessageId: msg.key?.id || null,
   });
   if (stored.duplicate) return;
+  if (!hasWhatsappAccess(access)) {
+    await sendBotReply(chat, buildWhatsappAccessDeniedMessage());
+    return;
+  }
   await sendBotReply(
     chat,
     'Jenis pesan ini belum didukung. Kirim dokumen, gambar, video, atau audio untuk diarsipkan.\nKetik /help untuk panduan.',

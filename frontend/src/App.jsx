@@ -4,7 +4,7 @@ import { ThemeProvider } from './context/ThemeContext';
 import { ToastProvider } from './context/ToastContext';
 import { AuthProvider } from './context/AuthContext';
 import { RealtimeProvider } from './context/RealtimeContext';
-import { ProtectedRoute } from './components/layout/ProtectedRoute';
+import { AdminRoute, ProtectedRoute } from './components/layout/ProtectedRoute';
 import { AppShell } from './components/layout/AppShell';
 import { AttributionLayer } from './components/layout/AttributionLayer';
 import { PageLoader } from './components/ui/PageLoader';
@@ -18,6 +18,7 @@ const DocumentsPage = lazy(() => import('./pages/Documents.jsx'));
 const MediaPage = lazy(() => import('./pages/Media.jsx'));
 const UploadPage = lazy(() => import('./pages/Upload.jsx'));
 const SettingsPage = lazy(() => import('./pages/Settings.jsx'));
+const AccountPage = lazy(() => import('./pages/Account.jsx'));
 
 export default function App() {
   // Basename mengikuti `base` Vite → produksi '/app/warsip', lokal '/'.
@@ -42,12 +43,27 @@ export default function App() {
                   >
                     <Route index element={<Navigate to="/dashboard" replace />} />
                     <Route path="/dashboard" element={<DashboardPage />} />
-                    <Route path="/whatsapp" element={<WhatsAppPage />} />
+                    <Route
+                      path="/whatsapp"
+                      element={
+                        <AdminRoute>
+                          <WhatsAppPage />
+                        </AdminRoute>
+                      }
+                    />
                     <Route path="/arsip" element={<ArchivePage />} />
                     <Route path="/dokumen" element={<DocumentsPage />} />
                     <Route path="/media" element={<MediaPage />} />
                     <Route path="/unggah" element={<UploadPage />} />
-                    <Route path="/pengaturan" element={<SettingsPage />} />
+                    <Route path="/account" element={<AccountPage />} />
+                    <Route
+                      path="/pengaturan"
+                      element={
+                        <AdminRoute redirectTo="/account">
+                          <SettingsPage />
+                        </AdminRoute>
+                      }
+                    />
                   </Route>
                   <Route path="*" element={<NotFoundPage />} />
                 </Routes>

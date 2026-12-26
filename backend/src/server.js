@@ -5,7 +5,7 @@ import jwt from '@fastify/jwt';
 import rateLimit from '@fastify/rate-limit';
 import multipart from '@fastify/multipart';
 import { corsOrigins, env } from './config/env.js';
-import { ensureArchiveSchema, ensureWhatsAppSchema } from './db/migrate.js';
+import { ensureAccessControlSchema, ensureArchiveSchema, ensureWhatsAppSchema } from './db/migrate.js';
 import { closePool, pingDatabase } from './db/pool.js';
 import { registerAuth } from './plugins/auth.js';
 import { closeSocket, initSocket } from './realtime/socket.js';
@@ -107,6 +107,20 @@ async function main() {
       }
     } catch (error) {
       fastify.log.error(`Gagal menyiapkan skema arsip: ${error.message}`);
+    }
+
+    // Jamin skema Access Control (RBAC multi-user + whitelist WhatsApp per PT).
+    // Aditif & idempoten — tidak menghapus data users/perusahaan/file/chat.
+    try {
+      const accessSchema = await ensureAccessControlSchema({ log: (message) => fastify.log.info(message) });
+      if (accessSchema.addedColumns.length || accessSchema.addedIndexes.length) {
+        fastify.log.info(
+          `Skema access control diperbarui: kolom [${accessSchema.addedColumns.join(', ') || '-'}], indeks [${accessSchema.addedIndexes.join(', ') || '-'}]`,
+        );
+      }
+      for (const note of accessSchema.notes) fastify.log.info(`[access-control] ${note}`);
+    } catch (error) {
+      fastify.log.error(`Gagal menyiapkan skema access control: ${error.message}`);
     }
   }
 

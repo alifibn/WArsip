@@ -26,9 +26,9 @@ async function getStorageInfo() {
   };
 }
 
-/** Status detail sistem untuk halaman Settings (terlindungi auth). */
+/** Status detail sistem untuk halaman Settings (khusus admin). */
 export default async function systemRoutes(fastify) {
-  fastify.addHook('preHandler', fastify.authenticate);
+  fastify.addHook('preHandler', fastify.requireAdmin);
 
   fastify.get('/status', async () => {
     const [db, python, storage] = await Promise.all([pingDatabase(), checkPythonHealth(), getStorageInfo()]);

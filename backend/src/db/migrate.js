@@ -17,6 +17,8 @@
  *  - `npm run migrate` (CLI) untuk dijalankan manual.
  */
 import { pathToFileURL } from 'node:url';
+import { env } from '../config/env.js';
+import { normalizePhoneNumber } from '../utils/phone.js';
 import { pool, query, queryOne } from './pool.js';
 
 const CHATS_TABLE = 'whatsapp_chats';
@@ -544,6 +546,240 @@ export async function ensureArchiveSchema({ log = () => {} } = {}) {
   return { ok: true, addedColumns, addedIndexes };
 }
 
+/* ------------------------------------------------------------------ */
+/* Skema Access Control (RBAC) + Whitelist WhatsApp per perusahaan      */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Migrasi skema RBAC: 100% idempoten & aditif. `CREATE TABLE IF NOT EXISTS`,
+ * `ADD COLUMN` hanya bila belum ada, `INSERT IGNORE` untuk seed whitelist.
+ * Tidak pernah DROP/TRUNCATE data users, perusahaan, file, maupun chat.
+ */
+const CREATE_USERS_TABLE = `
+CREATE TABLE IF NOT EXISTS users (
+  id              INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  username        VARCHAR(80) NOT NULL,
+  password_hash   VARCHAR(255) NOT NULL,
+  full_name       VARCHAR(160) NULL,
+  role            ENUM('admin', 'user') NOT NULL DEFAULT 'user',
+  whatsapp_number VARCHAR(32) NULL,
+  is_active       TINYINT(1) NOT NULL DEFAULT 1,
+  created_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_users_username (username),
+  KEY idx_users_whatsapp (whatsapp_number),
+  KEY idx_users_role (role)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`;
+
+const CREATE_USER_COMPANY_ACCESS = `
+CREATE TABLE IF NOT EXISTS user_company_access (
+  id          INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  user_id     INT UNSIGNED NOT NULL,
+  company_id  INT UNSIGNED NOT NULL,
+  created_at  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_user_company (user_id, company_id),
+  KEY idx_user_company_company (company_id),
+  CONSTRAINT fk_user_company_user FOREIGN KEY (user_id)
+    REFERENCES users (id) ON DELETE CASCADE,
+  CONSTRAINT fk_user_company_company FOREIGN KEY (company_id)
+    REFERENCES companies (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`;
+
+const CREATE_COMPANY_WHATSAPP_WHITELIST = `
+CREATE TABLE IF NOT EXISTS company_whatsapp_whitelist (
+  id           INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  company_id   INT UNSIGNED NOT NULL,
+  phone_number VARCHAR(32) NOT NULL,
+  label        VARCHAR(100) NULL,
+  created_at   DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_company_whatsapp (company_id, phone_number),
+  KEY idx_company_whatsapp_phone (phone_number),
+  CONSTRAINT fk_company_whatsapp_company FOREIGN KEY (company_id)
+    REFERENCES companies (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`;
+
+/** Multi-nomor WhatsApp per akun (maksimal 5 nomor/user). */
+const CREATE_USER_WHATSAPP_NUMBERS = `
+CREATE TABLE IF NOT EXISTS user_whatsapp_numbers (
+  id           INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  user_id      INT UNSIGNED NOT NULL,
+  phone_number VARCHAR(32) NOT NULL,
+  label        VARCHAR(80) NULL,
+  is_default   TINYINT(1) NOT NULL DEFAULT 0,
+  created_at   DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_user_whatsapp_number (user_id, phone_number),
+  KEY idx_user_whatsapp_phone (phone_number),
+  CONSTRAINT fk_user_whatsapp_user FOREIGN KEY (user_id)
+    REFERENCES users (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`;
+
+
+/** Perusahaan & nomor yang WAJIB punya whitelist default. */
+const PRIMARY_COMPANY_NAME = 'PT. Ayalna Inovasi Group';
+const PRIMARY_WHATSAPP_NUMBER = '628123456789';
+const PRIMARY_WHITELIST_LABEL = 'Authorized Primary';
+
+const USER_COLUMNS = [
+  ['full_name', 'VARCHAR(160) NULL'],
+  ['whatsapp_number', 'VARCHAR(32) NULL'],
+  ['is_active', 'TINYINT(1) NOT NULL DEFAULT 1'],
+];
+
+const USER_INDEXES = [
+  ['idx_users_whatsapp', 'KEY idx_users_whatsapp (whatsapp_number)'],
+  ['idx_users_role', 'KEY idx_users_role (role)'],
+];
+
+/**
+ * Pastikan skema Access Control tersedia (kolom `users` baru, tabel
+ * `user_company_access`, `company_whatsapp_whitelist`) dan seed whitelist
+ * default PT. Ayalna Inovasi Group → 628123456789.
+ *
+ * Aman dipanggil berulang kali & tidak menghapus data apa pun.
+ */
+export async function ensureAccessControlSchema({ log = () => {} } = {}) {
+  const addedColumns = [];
+  const addedIndexes = [];
+  const notes = [];
+
+  // 1. Tabel `users` (bila database belum pernah diimpor sama sekali).
+  await pool.query(CREATE_USERS_TABLE);
+
+  // 2. Kolom & indeks baru pada `users`.
+  const userColumnNames = await columnNames('users');
+  for (const [name, definition] of USER_COLUMNS) {
+    if (userColumnNames.has(name)) continue;
+    await pool.query(`ALTER TABLE \`users\` ADD COLUMN \`${name}\` ${definition}`);
+    addedColumns.push(`users.${name}`);
+  }
+  addedIndexes.push(...(await addMissingIndexes('users', USER_INDEXES)));
+
+  // 3. Normalisasi nilai role lama (VARCHAR) → ENUM('admin','user').
+  //    Nilai lama di luar enum dipetakan ke 'admin' agar akun admin awal
+  //    tidak kehilangan hak akses setelah migrasi.
+  const [roleColumn] = await query(
+    `SELECT COLUMN_TYPE AS type FROM information_schema.COLUMNS
+      WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'users' AND COLUMN_NAME = 'role'`,
+  );
+  const roleType = String(roleColumn?.type || '');
+  await pool.query(
+    "UPDATE users SET role = 'admin' WHERE role IS NULL OR role = '' OR role NOT IN ('admin', 'user')",
+  );
+  if (!/^enum\('admin','user'\)$/i.test(roleType)) {
+    try {
+      await pool.query("ALTER TABLE users MODIFY COLUMN role ENUM('admin','user') NOT NULL DEFAULT 'user'");
+      notes.push(`kolom users.role dinormalisasi (${roleType || 'unknown'} → enum('admin','user'))`);
+    } catch (error) {
+      notes.push(`normalisasi kolom users.role dilewati: ${error.message}`);
+    }
+  }
+
+  // 4. Backfill nama lengkap dari username agar tampilan akun lama tetap rapi.
+  const [nameFilled] = await pool.query(
+    "UPDATE users SET full_name = username WHERE full_name IS NULL OR full_name = ''",
+  );
+  if (Number(nameFilled?.affectedRows || 0) > 0) {
+    notes.push(`${nameFilled.affectedRows} akun lama diisi full_name dari username`);
+  }
+
+  // 5. Tabel relasi akses & whitelist WhatsApp.
+  await pool.query(CREATE_USER_COMPANY_ACCESS);
+  await pool.query(CREATE_COMPANY_WHATSAPP_WHITELIST);
+  addedIndexes.push(
+    ...(await addMissingIndexes('user_company_access', [
+      ['uq_user_company', 'UNIQUE KEY uq_user_company (user_id, company_id)'],
+      ['idx_user_company_company', 'KEY idx_user_company_company (company_id)'],
+    ])),
+    ...(await addMissingIndexes('company_whatsapp_whitelist', [
+      ['uq_company_whatsapp', 'UNIQUE KEY uq_company_whatsapp (company_id, phone_number)'],
+      ['idx_company_whatsapp_phone', 'KEY idx_company_whatsapp_phone (phone_number)'],
+    ])),
+  );
+
+  // 6. Seed whitelist default: PT. Ayalna Inovasi Group → 628123456789.
+  const company = await queryOne('SELECT id FROM companies WHERE LOWER(name) = LOWER(?) LIMIT 1', [
+    PRIMARY_COMPANY_NAME,
+  ]);
+  let seeded = false;
+  if (company) {
+    const [result] = await pool.query(
+      'INSERT IGNORE INTO company_whatsapp_whitelist (company_id, phone_number, label) VALUES (?, ?, ?)',
+      [company.id, PRIMARY_WHATSAPP_NUMBER, PRIMARY_WHITELIST_LABEL],
+    );
+    seeded = Number(result?.affectedRows || 0) > 0;
+    if (seeded) notes.push(`whitelist default ${PRIMARY_COMPANY_NAME} → ${PRIMARY_WHATSAPP_NUMBER}`);
+  }
+
+  // 7. Multi-nomor WhatsApp per akun (maks 5) + migrasi data lama + seed admin.
+  const whatsapp = await ensureUserWhatsappNumbersSchema(notes);
+
+  if (addedColumns.length) log(`Skema access control diperbarui: kolom [${addedColumns.join(', ')}]`);
+  return { ok: true, addedColumns, addedIndexes, notes, seeded, whatsapp };
+}
+
+/**
+ * Tabel `user_whatsapp_numbers` (maks 5 nomor/user) + migrasi kolom lama
+ * `users.whatsapp_number` (tanpa menghapus data) + seed nomor default Admin.
+ */
+async function ensureUserWhatsappNumbersSchema(notes) {
+  await pool.query(CREATE_USER_WHATSAPP_NUMBERS);
+  const addedIndexes = await addMissingIndexes('user_whatsapp_numbers', [
+    ['uq_user_whatsapp_number', 'UNIQUE KEY uq_user_whatsapp_number (user_id, phone_number)'],
+    ['idx_user_whatsapp_phone', 'KEY idx_user_whatsapp_phone (phone_number)'],
+  ]);
+
+  // Migrasi data lama: users.whatsapp_number → user_whatsapp_numbers (INSERT IGNORE).
+  const legacyRows = await query(
+    "SELECT id, whatsapp_number FROM users WHERE whatsapp_number IS NOT NULL AND whatsapp_number <> ''",
+  );
+  let copied = 0;
+  for (const row of legacyRows) {
+    const phone = normalizePhoneNumber(row.whatsapp_number);
+    if (!phone) continue;
+    const [result] = await pool.query(
+      'INSERT IGNORE INTO user_whatsapp_numbers (user_id, phone_number, label, is_default) VALUES (?, ?, ?, 1)',
+      [row.id, phone, 'Nomor Utama'],
+    );
+    if (Number(result?.affectedRows || 0) > 0) copied += 1;
+    if (phone !== row.whatsapp_number) {
+      await pool.query('UPDATE users SET whatsapp_number = ? WHERE id = ?', [phone, row.id]);
+    }
+  }
+  if (copied) notes.push(`${copied} nomor WhatsApp lama dipindahkan ke user_whatsapp_numbers`);
+
+  // Seed nomor default Admin (ADMIN_USERNAME) → 628123456789.
+  let seededAdmin = false;
+  const admin = await queryOne('SELECT id FROM users WHERE username = ? LIMIT 1', [env.adminUsername]);
+  if (admin) {
+    const [result] = await pool.query(
+      `INSERT IGNORE INTO user_whatsapp_numbers (user_id, phone_number, label, is_default)
+       VALUES (?, ?, 'Nomor Utama Admin', 1)`,
+      [admin.id, PRIMARY_WHATSAPP_NUMBER],
+    );
+    seededAdmin = Number(result?.affectedRows || 0) > 0;
+    if (seededAdmin) notes.push(`nomor default Admin ditambahkan: ${PRIMARY_WHATSAPP_NUMBER}`);
+    // Pastikan nomor utama admin berstatus default (tanpa mengubah nomor lain).
+    await pool.query('UPDATE user_whatsapp_numbers SET is_default = 1 WHERE user_id = ? AND phone_number = ?', [
+      admin.id,
+      PRIMARY_WHATSAPP_NUMBER,
+    ]);
+  }
+
+  return { copied, seededAdmin, addedIndexes };
+}
+
+/** Jalankan seluruh migrasi berurutan (dipakai CLI `npm run migrate`). */
+export async function runAllMigrations({ log = () => {} } = {}) {
+  const whatsapp = await ensureWhatsAppSchema({ log });
+  const archive = await ensureArchiveSchema({ log });
+  const access = await ensureAccessControlSchema({ log });
+  return { whatsapp, archive, access };
+}
+
 const isDirectRun = process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url;
 
 if (isDirectRun) {
@@ -561,6 +797,12 @@ if (isDirectRun) {
       console.log('\n  Migrasi skema arsip selesai.\n');
       console.log(`  Kolom baru   : ${archive.addedColumns.length ? archive.addedColumns.join(', ') : '-'}`);
       console.log(`  Indeks baru  : ${archive.addedIndexes.length ? archive.addedIndexes.join(', ') : '-'}\n`);
+
+      const access = await ensureAccessControlSchema({ log: (message) => console.log(`  ${message}`) });
+      console.log('\n  Migrasi skema Access Control (RBAC + Whitelist WA) selesai.\n');
+      console.log(`  Kolom baru   : ${access.addedColumns.length ? access.addedColumns.join(', ') : '-'}`);
+      console.log(`  Indeks baru  : ${access.addedIndexes.length ? access.addedIndexes.join(', ') : '-'}`);
+      console.log(`  Catatan      : ${access.notes.length ? access.notes.join(' | ') : '-'}\n`);
       await pool.end();
       process.exit(0);
     })

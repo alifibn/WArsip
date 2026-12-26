@@ -9,10 +9,15 @@ import { LogoMark } from './LogoMark';
 import { StatusDot } from '../ui/StatusDot';
 
 export function Sidebar({ collapsed, onToggleCollapse, mobileOpen, onCloseMobile }) {
-  const { admin, logout } = useAuth();
+  const { admin, isAdmin, displayName, logout } = useAuth();
   const { whatsapp } = useRealtime();
 
   const statusTone = whatsappTone(whatsapp.status);
+  // Menu khusus admin disembunyikan untuk user biasa (backend tetap menolak 403).
+  const sections = NAV_SECTIONS.map((section) => ({
+    ...section,
+    items: section.items.filter((item) => !item.adminOnly || isAdmin),
+  })).filter((section) => section.items.length > 0);
 
   return (
     <>
@@ -55,7 +60,7 @@ export function Sidebar({ collapsed, onToggleCollapse, mobileOpen, onCloseMobile
         </div>
 
         <nav className="flex-1 overflow-y-auto px-3 py-4">
-          {NAV_SECTIONS.map((section) => (
+          {sections.map((section) => (
             <div key={section.label} className="mb-5 last:mb-0">
               <p
                 className={cn(
@@ -105,11 +110,13 @@ export function Sidebar({ collapsed, onToggleCollapse, mobileOpen, onCloseMobile
             )}
           >
             <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-line bg-surface text-[11px] font-semibold text-ink-soft">
-              {initials(admin?.username || 'A')}
+              {initials(displayName || admin?.username || 'A')}
             </span>
             <div className={cn('min-w-0', collapsed && 'lg:sr-only')}>
-              <p className="truncate text-xs font-medium text-ink">{admin?.username || 'admin'}</p>
-              <p className="font-mono text-[9px] uppercase tracking-[0.14em] text-faint">Administrator</p>
+              <p className="truncate text-xs font-medium text-ink">{displayName || admin?.username || 'admin'}</p>
+              <p className="font-mono text-[9px] uppercase tracking-[0.14em] text-faint">
+                {isAdmin ? 'Administrator' : 'Pengguna'}
+              </p>
             </div>
             <button
               type="button"

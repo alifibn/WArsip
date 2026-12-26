@@ -29,6 +29,7 @@ import { PageHeader } from '../components/ui/PageHeader';
 import { Skeleton } from '../components/ui/Skeleton';
 import { useLiveRefresh } from '../context/RealtimeContext';
 import { useToast } from '../context/ToastContext';
+import { useAuth } from '../context/AuthContext';
 import { API_BASE, api, apiError } from '../lib/api';
 import { formatBytes, formatDate, formatNumber } from '../lib/format';
 import { useApiQuery } from '../lib/useApi';
@@ -63,6 +64,7 @@ function collectFolderIds(node) {
 
 export default function ArchivePage() {
   const toast = useToast();
+  const { isAdmin } = useAuth();
   const directory = useDirectory();
   const [companyFilter, setCompanyFilter] = useState('');
   const treeQuery = useApiQuery(companyFilter ? `/tree?companyId=${companyFilter}` : '/tree');
@@ -508,9 +510,11 @@ export default function ArchivePage() {
         description="Hierarki perusahaan → kategori → subfolder tanpa batas kedalaman dengan garis penghubung presisi ala perintah tree. Seret pegangan ⠿ untuk mengatur urutan, seret file ke folder untuk memindahkan, dan klik 2× file untuk pratinjau."
         actions={
           <>
-            <Button variant="secondary" size="sm" icon={Building2} onClick={openCreateCompany}>
-              Perusahaan baru
-            </Button>
+            {isAdmin ? (
+              <Button variant="secondary" size="sm" icon={Building2} onClick={openCreateCompany}>
+                Perusahaan baru
+              </Button>
+            ) : null}
             <Button variant="secondary" size="sm" icon={FolderPlus} onClick={() => openCreateCategory()}>
               Kategori baru
             </Button>
@@ -615,11 +619,11 @@ export default function ArchivePage() {
                     <Button variant="secondary" size="sm" onClick={() => setSearch('')} icon={X}>
                       Hapus pencarian
                     </Button>
-                  ) : (
+                  ) : isAdmin ? (
                     <Button size="sm" icon={Building2} onClick={openCreateCompany}>
                       Buat perusahaan
                     </Button>
-                  )
+                  ) : null
                 }
               />
             ) : (
@@ -813,21 +817,25 @@ export default function ArchivePage() {
                         Kategori baru
                       </Button>
                       <div className="grid grid-cols-2 gap-2">
-                        <Button variant="secondary" size="sm" icon={Pencil} onClick={() => openRename(selectedNode)}>
-                          Ganti nama
-                        </Button>
+                        {isAdmin ? (
+                          <Button variant="secondary" size="sm" icon={Pencil} onClick={() => openRename(selectedNode)}>
+                            Ganti nama
+                          </Button>
+                        ) : null}
                         <Button variant="secondary" size="sm" icon={UploadCloud} to="/unggah">
                           Unggah
                         </Button>
                       </div>
-                      <Button
-                        variant="danger-ghost"
-                        size="sm"
-                        icon={Trash2}
-                        onClick={() => setDeleteTarget(selectedNode)}
-                      >
-                        Hapus perusahaan
-                      </Button>
+                      {isAdmin ? (
+                        <Button
+                          variant="danger-ghost"
+                          size="sm"
+                          icon={Trash2}
+                          onClick={() => setDeleteTarget(selectedNode)}
+                        >
+                          Hapus perusahaan
+                        </Button>
+                      ) : null}
                     </>
                   ) : null}
                   {selectedNode.type === 'category' || selectedNode.type === 'folder' ? (

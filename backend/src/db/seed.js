@@ -14,6 +14,10 @@ import { DEV_CATEGORIES, DEV_FILES } from './seedDevData.js';
 import { createCategory, createFolder } from '../services/folderService.js';
 import { createCompany } from '../services/companyService.js';
 import { ensureAdminBootstrap } from '../services/adminAuthService.js';
+import {
+  ensureAdminDefaultWhatsappNumber,
+  ensurePrimaryWhitelistSeed,
+} from '../services/accessControlService.js';
 import { logActivity } from '../services/activityService.js';
 import { checkPythonHealth, processWithPython } from '../services/pythonService.js';
 import { buildFolderTreeMessage, formatBytes } from '../services/whatsapp/botText.js';
@@ -501,6 +505,9 @@ async function resetDatabase() {
       'files',
       'folders',
       'categories',
+      'user_whatsapp_numbers',
+      'user_company_access',
+      'company_whatsapp_whitelist',
       'companies',
       'settings',
       'users',
@@ -674,6 +681,14 @@ async function main() {
 
   console.log('  Membuat perusahaan, kategori & struktur folder...');
   await seedStructure();
+
+  // Seed whitelist bot default (PT. Ayalna Inovasi Group → 628123456789).
+  try {
+    await ensurePrimaryWhitelistSeed({ actor: 'seeder' });
+    await ensureAdminDefaultWhatsappNumber({ username: env.adminUsername });
+  } catch (error) {
+    console.warn(`  ! Whitelist WhatsApp default dilewati: ${error.message}`);
+  }
 
   const totalFiles = COMPANY_DEFS.reduce((sum, company) => sum + company.files.length, 0);
   console.log(`  Membuat ${totalFiles} file dummy untuk ${COMPANY_DEFS.length} perusahaan...`);

@@ -1,13 +1,15 @@
 import { useState } from 'react';
 import { Eye, EyeOff, KeyRound, ShieldCheck } from 'lucide-react';
+import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import { api, apiError } from '../../lib/api';
 import { Button } from '../ui/Button';
 import { Input } from '../ui/Field';
 
-/** Form ubah password admin. Hash baru disimpan di MySQL (bcrypt), langsung aktif. */
+/** Form ubah password akun yang sedang login (admin maupun user biasa). */
 export function SecurityPanel() {
   const toast = useToast();
+  const { admin, displayName, isAdmin } = useAuth();
   const [form, setForm] = useState({ currentPassword: '', newPassword: '', confirmPassword: '' });
   const [visible, setVisible] = useState({ current: false, next: false });
   const [error, setError] = useState('');
@@ -44,7 +46,7 @@ export function SecurityPanel() {
       setUpdatedAt(data.updatedAt || new Date().toISOString());
       setForm({ currentPassword: '', newPassword: '', confirmPassword: '' });
       toast.success(
-        'Password admin diperbarui',
+        'Password diperbarui',
         'Password baru tersimpan di database dan langsung aktif untuk login berikutnya.',
       );
     } catch (err) {
@@ -61,11 +63,13 @@ export function SecurityPanel() {
           <ShieldCheck size={16} />
         </span>
         <div>
-          <p className="font-mono text-[10px] uppercase tracking-[0.18em] text-faint">Keamanan &amp; akun</p>
-          <h2 className="mt-0.5 text-sm font-semibold text-ink">Ubah password admin</h2>
+          <p className="font-mono text-[10px] uppercase tracking-[0.18em] text-faint">Keamanan akun</p>
+          <h2 className="mt-0.5 text-sm font-semibold text-ink">Ubah password akun</h2>
           <p className="mt-1 text-xs leading-relaxed text-muted">
-            Password disimpan terenkripsi (bcrypt) di MySQL. Perubahan langsung berlaku tanpa restart server dan tanpa
-            mengubah file <span className="font-mono text-[11px]">.env</span>.
+            Akun <span className="font-mono text-[11px]">{admin?.username ? `@${admin.username}` : 'Anda'}</span>
+            {isAdmin ? ' (Admin)' : ''}
+            {displayName ? ` · ${displayName}` : ''}. Password disimpan terenkripsi (bcrypt) di MySQL dan langsung
+            berlaku tanpa restart server.
           </p>
         </div>
       </div>

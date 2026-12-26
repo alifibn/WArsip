@@ -17,13 +17,17 @@ import { escapeLike, optionalString, parseDateFilter, toInt } from '../utils/val
 import {
   deleteFile,
   getFileRow,
-  getSerializedFile,
   ingestFile,
   moveFile,
   renameFile,
   serializeFile,
 } from '../services/fileService.js';
 import { loadDirectoryIndex } from '../services/folderService.js';
+import {
+  assertCompanyAccess,
+  companyScopeClause,
+  getRequestScope,
+} from '../services/accessControlService.js';
 import { getBotConfig } from '../services/settingsService.js';
 
 const SORT_MAP = {
@@ -96,11 +100,13 @@ export default async function fileRoutes(fastify) {
   // GET /api/files — daftar dokumen / media dengan filter & paginasi
   fastify.get('/', async (request) => {
     const q = request.query || {};
+    const scope = await getRequestScope(request);
     const page = toInt(q.page, { min: 1, max: 100000, fallback: 1, label: 'Halaman' });
     const limit = toInt(q.limit, { min: 1, max: 100, fallback: 24, label: 'Limit' });
     const kind = optionalString(q.kind, { maxLength: 20 });
     const companyId = q.companyId ? toInt(q.companyId, { min: 1, label: 'Perusahaan' }) : null;
     const categoryId = q.categoryId ? toInt(q.categoryId, { min: 1, label: 'Kategori' }) : null;
+    if (companyId) assertCompanyAccess(scope, companyId);
     const folderFilter =
       q.folderId === 'root' ? 'root' : q.folderId ? toInt(q.folderId, { min: 1, label: 'Folder' }) : null;
     const extension = optionalString(q.extension, { maxLength: 12 });
@@ -120,6 +126,13 @@ export default async function fileRoutes(fastify) {
     if (companyId) {
       where.push('f.company_id = ?');
       params.push(companyId);
+    } else {
+      // User biasa: batasi ke perusahaan yang di-assign (admin: tanpa batas).
+      const clause = companyScopeClause(scope, 'f.company_id');
+      if (clause) {
+        where.push(clause.sql);
+        params.push(...clause.params);
+      }
     }
     if (categoryId) {
       where.push('f.category_id = ?');
@@ -177,10 +190,12 @@ export default async function fileRoutes(fastify) {
 
   // GET /api/files/extensions — facet ekstensi untuk filter
   fastify.get('/extensions', async (request) => {
+    const scope = await getRequestScope(request);
     const kind = optionalString(request.query?.kind, { maxLength: 20 });
     const companyId = request.query?.companyId
       ? toInt(request.query.companyId, { min: 1, label: 'Perusahaan' })
       : null;
+    if (companyId) assertCompanyAccess(scope, companyId);
     const where = [];
     const params = [];
     if (kind === 'media') where.push("kind IN ('image', 'video')");
@@ -191,6 +206,12 @@ export default async function fileRoutes(fastify) {
     if (companyId) {
       where.push('company_id = ?');
       params.push(companyId);
+    } else {
+      const clause = companyScopeClause(scope, 'company_id');
+      if (clause) {
+        where.push(clause.sql);
+        params.push(...clause.params);
+      }
     }
     const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
     const rows = await query(
@@ -241,7 +262,10 @@ export default async function fileRoutes(fastify) {
     if (!uploaded) throw badRequest('Tidak ada file yang diunggah');
 
     try {
+      const scope = await getRequestScope(request);
       const companyId = toInt(fields.companyId, { min: 1, required: true, label: 'Perusahaan' });
+      // Upload hanya boleh ke perusahaan yang diizinkan (403 bila di luar scope).
+      assertCompanyAccess(scope, companyId);
       const categoryId = toInt(fields.categoryId, { min: 1, required: true, label: 'Kategori' });
       const folderId =
         !fields.folderId || fields.folderId === 'null' ? null : toInt(fields.folderId, { min: 1, label: 'Folder' });
@@ -254,7 +278,7 @@ export default async function fileRoutes(fastify) {
         categoryId,
         folderId,
         source: 'dashboard',
-        actor: 'admin',
+        actor: request.user?.username || 'admin',
       });
       return reply.code(201).send({ file });
     } catch (error) {
@@ -266,13 +290,19 @@ export default async function fileRoutes(fastify) {
   // GET /api/files/:id — detail file
   fastify.get('/:id', async (request) => {
     const id = parseId(request.params.id);
-    return { file: await getSerializedFile(id) };
+    const scope = await getRequestScope(request);
+    const row = await getFileRow(id);
+    assertCompanyAccess(scope, row.company_id);
+    const index = await loadDirectoryIndex();
+    return { file: serializeFile(row, index) };
   });
 
   // GET /api/files/:id/download — unduh dengan nama tampilan asli
   fastify.get('/:id/download', async (request, reply) => {
     const id = parseId(request.params.id);
+    const scope = await getRequestScope(request);
     const row = await getFileRow(id);
+    assertCompanyAccess(scope, row.company_id);
     return sendFileStream(request, reply, {
       absPath: resolveStoredPath(row.relative_path),
       mimeType: row.mime_type,
@@ -284,7 +314,9 @@ export default async function fileRoutes(fastify) {
   // GET /api/files/:id/preview — tampilkan inline (PDF/gambar/teks)
   fastify.get('/:id/preview', async (request, reply) => {
     const id = parseId(request.params.id);
+    const scope = await getRequestScope(request);
     const row = await getFileRow(id);
+    assertCompanyAccess(scope, row.company_id);
     return sendFileStream(request, reply, {
       absPath: resolveStoredPath(row.relative_path),
       mimeType: row.mime_type,
@@ -296,8 +328,10 @@ export default async function fileRoutes(fastify) {
   // GET /api/files/:id/thumbnail — thumbnail JPEG hasil microservice Python
   fastify.get('/:id/thumbnail', async (request, reply) => {
     const id = parseId(request.params.id);
-    const row = await queryOne('SELECT id, thumbnail_file FROM files WHERE id = ?', [id]);
+    const scope = await getRequestScope(request);
+    const row = await queryOne('SELECT id, company_id, thumbnail_file FROM files WHERE id = ?', [id]);
     if (!row) throw notFound('File tidak ditemukan');
+    assertCompanyAccess(scope, row.company_id);
     if (!row.thumbnail_file) throw notFound('Thumbnail belum tersedia');
     const abs = thumbnailPath(row.thumbnail_file);
     if (!fs.existsSync(abs)) throw notFound('Thumbnail tidak ditemukan');
@@ -309,8 +343,11 @@ export default async function fileRoutes(fastify) {
   // GET /api/files/:id/text — isi file teks (maks 200 KB) untuk preview
   fastify.get('/:id/text', async (request) => {
     const id = parseId(request.params.id);
+    const scope = await getRequestScope(request);
     const row = await getFileRow(id);
+    assertCompanyAccess(scope, row.company_id);
     const ext = String(row.extension || '').toLowerCase();
+
     const previewable = TEXT_PREVIEW_EXT.has(ext) || String(row.mime_type || '').startsWith('text/');
     if (!previewable) throw badRequest('Preview teks tidak tersedia untuk tipe file ini');
 
@@ -337,14 +374,16 @@ export default async function fileRoutes(fastify) {
   fastify.patch('/:id', async (request) => {
     const id = parseId(request.params.id);
     const body = request.body || {};
+    const scope = await getRequestScope(request);
+    const current = await getFileRow(id);
+    assertCompanyAccess(scope, current.company_id);
     let file = null;
 
     if (body.name !== undefined) {
       if (typeof body.name !== 'string') throw badRequest('Nama file harus berupa teks');
-      file = await renameFile({ id, name: body.name, actor: 'admin' });
+      file = await renameFile({ id, name: body.name, actor: request.user?.username || 'admin' });
     }
     if (body.categoryId !== undefined || body.folderId !== undefined) {
-      const current = await getFileRow(id);
       const categoryId =
         body.categoryId !== undefined
           ? toInt(body.categoryId, { min: 1, required: true, label: 'Kategori' })
@@ -353,7 +392,13 @@ export default async function fileRoutes(fastify) {
         body.folderId === undefined || body.folderId === null || body.folderId === ''
           ? null
           : toInt(body.folderId, { min: 1, label: 'Folder' });
-      file = await moveFile({ id, categoryId, folderId, actor: 'admin' });
+
+      // Perusahaan tujuan juga wajib dalam scope user (mis. mencegah pindah ke PT lain).
+      const index = await loadDirectoryIndex();
+      assertCompanyAccess(scope, index.getCategory(categoryId).company.id);
+      if (folderId) assertCompanyAccess(scope, index.getFolder(folderId).companyId);
+
+      file = await moveFile({ id, categoryId, folderId, actor: request.user?.username || 'admin' });
     }
     if (!file) throw badRequest('Tidak ada perubahan yang diminta');
     return { file };
@@ -364,6 +409,9 @@ export default async function fileRoutes(fastify) {
   fastify.put('/:id/move', async (request) => {
     const id = parseId(request.params.id);
     const body = request.body || {};
+    const scope = await getRequestScope(request);
+    const source = await getFileRow(id);
+    assertCompanyAccess(scope, source.company_id);
     const index = await loadDirectoryIndex();
 
     let categoryId = null;
@@ -391,6 +439,9 @@ export default async function fileRoutes(fastify) {
       throw badRequest('Folder tujuan wajib dipilih');
     }
 
+    // Validasi perusahaan TUJUAN (asal sudah divalidasi di atas).
+    assertCompanyAccess(scope, targetCompanyId);
+
     if (
       body.target_company_id !== undefined &&
       body.target_company_id !== null &&
@@ -402,14 +453,18 @@ export default async function fileRoutes(fastify) {
       }
     }
 
-    const file = await moveFile({ id, categoryId, folderId, actor: 'admin' });
+    const file = await moveFile({ id, categoryId, folderId, actor: request.user?.username || 'admin' });
     return { file };
   });
 
   // DELETE /api/files/:id
   fastify.delete('/:id', async (request) => {
     const id = parseId(request.params.id);
-    const result = await deleteFile({ id, actor: 'admin' });
+    const scope = await getRequestScope(request);
+    const row = await getFileRow(id);
+    assertCompanyAccess(scope, row.company_id);
+    const result = await deleteFile({ id, actor: request.user?.username || 'admin' });
     return { ok: true, ...result };
   });
 }
+

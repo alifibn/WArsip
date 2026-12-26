@@ -221,16 +221,83 @@ CREATE TABLE IF NOT EXISTS settings (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ------------------------------------------------------------
--- Akun admin (bootstrap dari .env, perubahan password disimpan di sini)
+-- Akun dashboard (multi-user: admin & user biasa)
+--   - role 'admin' : akses penuh ke seluruh perusahaan + fitur admin
+--   - role 'user'  : hanya perusahaan yang di-assign di user_company_access
+--   - whatsapp_number : format standar 628xxxxxxxxxx (relasi ke bot WA)
+-- Bootstrap akun admin awal berasal dari .env (lihat adminAuthService.js).
 -- ------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS users (
-  id            INT UNSIGNED NOT NULL AUTO_INCREMENT,
-  username      VARCHAR(80) NOT NULL,
-  password_hash VARCHAR(255) NOT NULL,
-  role          VARCHAR(30) NOT NULL DEFAULT 'admin',
-  created_at    DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  updated_at    DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  id              INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  username        VARCHAR(80) NOT NULL,
+  password_hash   VARCHAR(255) NOT NULL,
+  full_name       VARCHAR(160) NULL,
+  role            ENUM('admin', 'user') NOT NULL DEFAULT 'user',
+  whatsapp_number VARCHAR(32) NULL,
+  is_active       TINYINT(1) NOT NULL DEFAULT 1,
+  created_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (id),
-  UNIQUE KEY uq_users_username (username)
+  UNIQUE KEY uq_users_username (username),
+  KEY idx_users_whatsapp (whatsapp_number),
+  KEY idx_users_role (role)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ------------------------------------------------------------
+-- Hak akses user dashboard ke perusahaan tertentu (RBAC per perusahaan)
+-- role 'admin' tidak memakai tabel ini (akses ke SEMUA perusahaan).
+-- ------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS user_company_access (
+  id          INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  user_id     INT UNSIGNED NOT NULL,
+  company_id  INT UNSIGNED NOT NULL,
+  created_at  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_user_company (user_id, company_id),
+  KEY idx_user_company_company (company_id),
+  CONSTRAINT fk_user_company_user FOREIGN KEY (user_id)
+    REFERENCES users (id) ON DELETE CASCADE,
+  CONSTRAINT fk_user_company_company FOREIGN KEY (company_id)
+    REFERENCES companies (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ------------------------------------------------------------
+-- Whitelist nomor WhatsApp per perusahaan (akses bot WhatsApp)
+-- phone_number WAJIB format standar 628xxxxxxxxxx.
+-- Default: PT. Ayalna Inovasi Group hanya boleh diakses 628123456789
+-- (di-seed otomatis & idempoten oleh backend/src/db/migrate.js).
+-- ------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS company_whatsapp_whitelist (
+  id           INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  company_id   INT UNSIGNED NOT NULL,
+  phone_number VARCHAR(32) NOT NULL,
+  label        VARCHAR(100) NULL,
+  created_at   DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_company_whatsapp (company_id, phone_number),
+  KEY idx_company_whatsapp_phone (phone_number),
+  CONSTRAINT fk_company_whatsapp_company FOREIGN KEY (company_id)
+    REFERENCES companies (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ------------------------------------------------------------
+-- Multi-nomor WhatsApp per akun dashboard (MAKSIMAL 5 nomor/user)
+-- Nomor dipakai bot WhatsApp untuk menentukan akses perusahaan:
+--   - pemilik nomor role 'admin' → semua perusahaan (+ /newcompany)
+--   - pemilik nomor role 'user'  → hanya user_company_access miliknya
+-- phone_number WAJIB format standar 628xxxxxxxxxx.
+-- ------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS user_whatsapp_numbers (
+  id           INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  user_id      INT UNSIGNED NOT NULL,
+  phone_number VARCHAR(32) NOT NULL,
+  label        VARCHAR(80) NULL,
+  is_default   TINYINT(1) NOT NULL DEFAULT 0,
+  created_at   DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_user_whatsapp_number (user_id, phone_number),
+  KEY idx_user_whatsapp_phone (phone_number),
+  CONSTRAINT fk_user_whatsapp_user FOREIGN KEY (user_id)
+    REFERENCES users (id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 

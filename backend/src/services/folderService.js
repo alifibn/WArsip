@@ -4,7 +4,7 @@ import path from 'node:path';
 import { MAX_FOLDER_DEPTH } from '../config/env.js';
 import { execute, query, queryOne, withTransaction } from '../db/pool.js';
 import { emitEvent } from '../realtime/socket.js';
-import { badRequest, conflict, notFound } from '../utils/errors.js';
+import { badRequest, conflict, forbidden, notFound } from '../utils/errors.js';
 import { normalizeOrderPayload } from '../utils/order.js';
 import { sanitizeName, storagePath, thumbnailPath } from '../utils/paths.js';
 import { toSlug, uniqueSlug } from '../utils/slug.js';
@@ -454,24 +454,53 @@ export async function createFolder({
   return folder;
 }
 
-/** Buat folder bertingkat dari path (dipakai bot `/newfolder`). Folder yang sudah ada dipakai ulang. */
-export async function createFolderByPath({ companyName, categoryName, segments, actor = 'admin' }) {
+/**
+ * Buat folder bertingkat dari path (dipakai bot `/newfolder`). Folder yang sudah ada dipakai ulang.
+ * `allowedCompanyIds` (array) membatasi perusahaan/kategori yang boleh dipakai nomor WhatsApp.
+ */
+export async function createFolderByPath({
+  companyName,
+  categoryName,
+  segments,
+  actor = 'admin',
+  allowedCompanyIds = null,
+}) {
   const cleanSegments = segments.map((segment) => sanitizeName(segment, { label: 'Nama folder', maxLength: 80 }));
   if (!cleanSegments.length) throw badRequest('Nama folder wajib diisi');
 
   const index = await loadDirectoryIndex();
-  const company = companyName ? findCompanyByNameOrSlug(index.companies, companyName) : null;
-  if (companyName && !company) throw notFound(`Perusahaan "${companyName}" tidak ditemukan`);
+  const allowedSet = Array.isArray(allowedCompanyIds)
+    ? new Set(allowedCompanyIds.map((id) => Number(id)))
+    : null;
+  const visibleCompanies = allowedSet
+    ? index.companies.filter((company) => allowedSet.has(Number(company.id)))
+    : index.companies;
 
+  const company = companyName ? findCompanyByNameOrSlug(visibleCompanies, companyName) : null;
+  if (companyName && !company) {
+    // Bedakan "tidak ada" vs "ada tapi nomor ini tidak punya akses".
+    if (allowedSet && findCompanyByNameOrSlug(index.companies, companyName)) {
+      throw forbidden('Anda tidak memiliki akses ke perusahaan ini.');
+    }
+    throw notFound(`Perusahaan "${companyName}" tidak ditemukan`);
+  }
+
+  const matchesCategory = (category) =>
+    category.name.toLowerCase() === String(categoryName || '').trim().toLowerCase();
   const candidates = index.categories.filter(
-    (category) => category.name.toLowerCase() === String(categoryName || '').trim().toLowerCase(),
+    (category) => matchesCategory(category) && (!allowedSet || allowedSet.has(Number(category.companyId))),
   );
   const category = company
     ? candidates.find((item) => item.companyId === company.id) || null
     : candidates.length === 1
       ? candidates[0]
-      : candidates.find((item) => item.companyId === index.companies[0]?.id) || candidates[0] || null;
-  if (!category) throw notFound(`Kategori "${categoryName}" tidak ditemukan`);
+      : candidates.find((item) => item.companyId === visibleCompanies[0]?.id) || candidates[0] || null;
+  if (!category) {
+    if (!companyName && allowedSet && index.categories.some(matchesCategory)) {
+      throw forbidden('Anda tidak memiliki akses ke kategori perusahaan tersebut.');
+    }
+    throw notFound(`Kategori "${categoryName}" tidak ditemukan`);
+  }
 
   let parentId = null;
   let lastId = null;

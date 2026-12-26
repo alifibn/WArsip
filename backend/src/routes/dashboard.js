@@ -1,5 +1,6 @@
 import { query, queryOne } from '../db/pool.js';
 import { listActivities } from '../services/activityService.js';
+import { assertCompanyAccess, getRequestScope } from '../services/accessControlService.js';
 import { serializeFile } from '../services/fileService.js';
 import { loadDirectoryIndex } from '../services/folderService.js';
 import { getWhatsAppStatus } from '../services/whatsapp/waManager.js';
@@ -29,11 +30,49 @@ export default async function dashboardRoutes(fastify) {
   fastify.addHook('preHandler', fastify.authenticate);
 
   fastify.get('/', async (request) => {
+    const scope = await getRequestScope(request);
     const companyId = request.query?.companyId
       ? toInt(request.query.companyId, { min: 1, label: 'Perusahaan' })
       : null;
-    const companyWhere = companyId ? 'WHERE f.company_id = ?' : '';
-    const companyParams = companyId ? [companyId] : [];
+    if (companyId) assertCompanyAccess(scope, companyId);
+
+    const allowedIds = Array.isArray(scope.allowedCompanyIds) ? scope.allowedCompanyIds : null;
+    const noAccess = allowedIds !== null && allowedIds.length === 0;
+    const placeholders = allowedIds ? allowedIds.map(() => '?').join(', ') : '';
+
+    // Filter file (tabel files) — di-scope ke perusahaan milik user.
+    const fileWhereParts = [];
+    const fileParams = [];
+    if (companyId) {
+      fileWhereParts.push('f.company_id = ?');
+      fileParams.push(companyId);
+    } else if (allowedIds) {
+      fileWhereParts.push(noAccess ? '1 = 0' : `f.company_id IN (${placeholders})`);
+      if (!noAccess) fileParams.push(...allowedIds);
+    }
+    const companyWhere = fileWhereParts.length ? `WHERE ${fileWhereParts.join(' AND ')}` : '';
+    const companyParams = fileParams;
+
+    // Filter kategori (tabel categories) — dipakai untuk total folder & komposisi.
+    const categoryWhereParts = [];
+    const categoryParams = [];
+    if (companyId) {
+      categoryWhereParts.push('c.company_id = ?');
+      categoryParams.push(companyId);
+    } else if (allowedIds) {
+      categoryWhereParts.push(noAccess ? '1 = 0' : `c.company_id IN (${placeholders})`);
+      if (!noAccess) categoryParams.push(...allowedIds);
+    }
+    const categoryWhere = categoryWhereParts.length ? `WHERE ${categoryWhereParts.join(' AND ')}` : '';
+
+    // Filter file untuk seri pertumbuhan (sudah punya klausa tanggal).
+    const growthScope = companyId
+      ? { sql: 'AND f.company_id = ?', params: [companyId] }
+      : allowedIds
+        ? noAccess
+          ? { sql: 'AND 1 = 0', params: [] }
+          : { sql: `AND f.company_id IN (${placeholders})`, params: allowedIds }
+        : { sql: '', params: [] };
 
     const [totals, folderTotal, categoryAgg, growthRows, recentRows, activities, bySourceRows, index] =
       await Promise.all([
@@ -44,8 +83,8 @@ export default async function dashboardRoutes(fastify) {
         queryOne(
           `SELECT COUNT(*) AS totalFolders FROM folders fo
            JOIN categories c ON c.id = fo.category_id
-           ${companyId ? 'WHERE c.company_id = ?' : ''}`,
-          companyParams,
+           ${categoryWhere}`,
+          categoryParams,
         ),
         query(
           `SELECT c.id, c.name, co.name AS companyName, COUNT(f.id) AS fileCount,
@@ -53,18 +92,18 @@ export default async function dashboardRoutes(fastify) {
            FROM categories c
            JOIN companies co ON co.id = c.company_id
            LEFT JOIN files f ON f.category_id = c.id
-           ${companyId ? 'WHERE c.company_id = ?' : ''}
+           ${categoryWhere}
            GROUP BY c.id, c.name, co.name ORDER BY fileCount DESC, c.name ASC`,
-          companyParams,
+          categoryParams,
         ),
         query(
           `SELECT DATE_FORMAT(f.created_at, '%Y-%m') AS month, COUNT(*) AS count,
                   COALESCE(SUM(f.size_bytes), 0) AS size_bytes
            FROM files f
            WHERE f.created_at >= DATE_FORMAT(DATE_SUB(CURDATE(), INTERVAL 11 MONTH), '%Y-%m-01')
-           ${companyId ? 'AND f.company_id = ?' : ''}
+           ${growthScope.sql}
            GROUP BY month ORDER BY month ASC`,
-          companyParams,
+          growthScope.params,
         ),
         query(
           `SELECT f.*, c.name AS category_name, co.name AS company_name, co.slug AS company_slug
@@ -75,7 +114,7 @@ export default async function dashboardRoutes(fastify) {
            ORDER BY f.created_at DESC, f.id DESC LIMIT 6`,
           companyParams,
         ),
-        listActivities({ limit: 8 }),
+        listActivities({ limit: 8, allowedCompanyIds: allowedIds }),
         query(
           `SELECT f.source, COUNT(*) AS count FROM files f ${companyWhere} GROUP BY f.source`,
           companyParams,
@@ -84,17 +123,21 @@ export default async function dashboardRoutes(fastify) {
       ]);
 
     const whatsapp = getWhatsAppStatus();
-    const categories = companyId
-      ? index.categories.filter((category) => category.companyId === companyId)
-      : index.categories;
-    const folders = companyId
-      ? index.folders.filter((folder) => index.categoryById.get(folder.categoryId)?.companyId === companyId)
-      : index.folders;
+    const visibleCompanyIds = new Set(
+      index.companies
+        .filter((company) => (companyId ? company.id === Number(companyId) : true))
+        .filter((company) => (allowedIds ? allowedIds.includes(Number(company.id)) : true))
+        .map((company) => Number(company.id)),
+    );
+    const categories = index.categories.filter((category) => visibleCompanyIds.has(Number(category.companyId)));
+    const folders = index.folders.filter(
+      (folder) => visibleCompanyIds.has(Number(index.categoryById.get(folder.categoryId)?.companyId)),
+    );
 
     return {
       stats: {
         totalFiles: Number(totals?.totalFiles || 0),
-        totalCompanies: companyId ? 1 : index.companies.length,
+        totalCompanies: visibleCompanyIds.size,
         totalCategories: categories.length,
         totalFolders: Number(folderTotal?.totalFolders || 0),
         storageUsedBytes: Number(totals?.totalSize || 0),

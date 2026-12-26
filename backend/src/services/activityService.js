@@ -40,14 +40,37 @@ export async function logActivity({
   }
 }
 
-export async function listActivities({ limit = 20, type = null } = {}) {
+/**
+ * Daftar aktivitas terbaru.
+ * `allowedCompanyIds` (null = admin/tanpa batas) membatasi feed ke aktivitas
+ * yang meta-nya memuat companyId milik user atau file yang berada di perusahaan
+ * tersebut — agar user biasa tidak melihat jejak perusahaan lain.
+ */
+export async function listActivities({ limit = 20, type = null, allowedCompanyIds = null } = {}) {
   const safeLimit = Math.min(Math.max(Number(limit) || 20, 1), 100);
   const params = [];
-  let where = '';
+  const whereParts = [];
+
   if (type) {
-    where = 'WHERE type = ?';
+    whereParts.push('type = ?');
     params.push(type);
   }
+
+  if (Array.isArray(allowedCompanyIds)) {
+    const ids = allowedCompanyIds.map(Number).filter((id) => Number.isInteger(id) && id > 0);
+    if (!ids.length) {
+      whereParts.push('1 = 0');
+    } else {
+      const placeholders = ids.map(() => '?').join(', ');
+      whereParts.push(
+        `(JSON_UNQUOTE(JSON_EXTRACT(meta, '$.companyId')) IN (${placeholders})
+          OR file_id IN (SELECT id FROM files WHERE company_id IN (${placeholders})))`,
+      );
+      params.push(...ids, ...ids);
+    }
+  }
+
+  const where = whereParts.length ? `WHERE ${whereParts.join(' AND ')}` : '';
   params.push(safeLimit);
   const rows = await query(
     `SELECT id, type, title, description, actor, file_id AS fileId, meta, created_at AS createdAt

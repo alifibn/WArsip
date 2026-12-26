@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="id">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>WArsip</title>
+    <style>
+      :root {
+        --bg: #faf9f7;
+        --surface: #ffffff;
+        --line: #e5e2dc;
+        --ink: #1c1b18;
+        --muted: #6b6760;
+        --faint: #9a958c;
+        --accent: #2e564b;
+        --accent-deep: #1f3a34;
+        --accent-ink: #faf9f6;
+        --danger: #a23b32;
+        --danger-soft: #f8eae6;
+      }
+
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #111110;
+          --surface: #191917;
+          --line: #2a2926;
+          --ink: #f2f0eb;
+          --muted: #9a968e;
+          --faint: #726e67;
+          --accent: #2a5448;
+          --accent-deep: #1d2926;
+          --accent-ink: #f4f2ec;
+          --danger: #d07a6e;
+          --danger-soft: #2e211f;
+        }
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+      }
+
+      body {
+        display: grid;
+        place-items: center;
+        padding: 32px;
+        background: var(--bg);
+        color: var(--ink);
+        font-family: 'Lexend', system-ui, -apple-system, 'Segoe UI', sans-serif;
+        letter-spacing: -0.011em;
+        -webkit-font-smoothing: antialiased;
+      }
+
+      .card {
+        width: 100%;
+        max-width: 520px;
+        padding: 26px;
+        border: 1px solid var(--line);
+        border-radius: 20px;
+        background: var(--surface);
+        box-shadow: 0 1px 2px rgba(28, 27, 24, 0.04), 0 10px 30px -24px rgba(28, 27, 24, 0.28);
+      }
+
+      .badge {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        padding: 4px 10px;
+        border-radius: 999px;
+        background: var(--danger-soft);
+        color: var(--danger);
+        font-size: 10px;
+        text-transform: uppercase;
+        letter-spacing: 0.16em;
+      }
+
+      .badge span {
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: currentColor;
+      }
+
+      h1 {
+        margin: 14px 0 8px;
+        font-size: 18px;
+        font-weight: 600;
+        letter-spacing: -0.02em;
+      }
+
+      p {
+        margin: 0 0 10px;
+        font-size: 12.5px;
+        line-height: 1.6;
+        color: var(--muted);
+      }
+
+      .meta {
+        margin: 14px 0 20px;
+        padding: 10px 12px;
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        background: var(--bg);
+        font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 11px;
+        color: var(--muted);
+        word-break: break-all;
+        line-height: 1.6;
+      }
+
+      .actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px;
+      }
+
+      button {
+        height: 38px;
+        padding: 0 16px;
+        border-radius: 10px;
+        border: 1px solid transparent;
+        font-family: inherit;
+        font-size: 12.5px;
+        font-weight: 500;
+        cursor: pointer;
+      }
+
+      button.primary {
+        background: linear-gradient(135deg, var(--accent-deep) 0%, var(--accent) 100%);
+        color: var(--accent-ink);
+      }
+
+      button.secondary {
+        background: var(--surface);
+        border-color: var(--line);
+        color: var(--ink);
+      }
+    </style>
+  </head>
+  <body>
+    <main class="card">
+      <span class="badge"><span aria-hidden="true"></span> Koneksi terputus</span>
+      <h1>WArsip tidak dapat memuat halaman</h1>
+      <p id="message">
+        Server WArsip tidak merespons. Periksa koneksi Anda atau ganti mode koneksi dari menu Connection.
+      </p>
+      <div class="meta" id="meta"></div>
+      <div class="actions">
+        <button type="button" class="primary" id="btnRetry">Coba Lagi</button>
+        <button type="button" class="secondary" id="btnSwitch">Ganti Mode Koneksi</button>
+      </div>
+    </main>
+
+    <script>
+      const params = new URLSearchParams(window.location.search);
+      const url = params.get('url') || '';
+      const code = params.get('code') || '';
+      const description = params.get('description') || '';
+      const meta = document.getElementById('meta');
+      const lines = [];
+      if (url) lines.push(url);
+      if (code || description) lines.push(`${code} ${description}`.trim());
+      meta.textContent = lines.join('\n') || 'Tidak ada detail tambahan.';
+      meta.style.display = lines.length ? 'block' : 'none';
+
+      document.getElementById('btnRetry').addEventListener('click', () => {
+        window.warsipDesktop?.reloadApp();
+      });
+      document.getElementById('btnSwitch').addEventListener('click', () => {
+        window.warsipDesktop?.switchMode();
+      });
+    </script>
+  </body>
+</html>

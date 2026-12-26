@@ -1,0 +1,14 @@
+{
+  "name": "warsip",
+  "version": "1.0.0",
+  "private": true,
+  "description": "WArsip — document & media archive manager (React Vite frontend, Fastify backend, Electron desktop app).",
+  "license": "MIT",
+  "scripts": {
+    "desktop:dev": "npm --prefix frontend run build:desktop && npm --prefix desktop start",
+    "desktop:build:frontend": "npm --prefix frontend run build:desktop",
+    "desktop:build": "npm --prefix frontend run build:desktop && npm --prefix desktop run dist",
+    "desktop:build:mac": "npm --prefix frontend run build:desktop && npm --prefix desktop run dist:mac",
+    "desktop:build:win": "npm --prefix frontend run build:desktop && npm --prefix desktop run dist:win"
+  }
+}

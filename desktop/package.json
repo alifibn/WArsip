@@ -1,0 +1,21 @@
+{
+  "name": "warsip-desktop",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "WArsip desktop app (macOS & Windows) — Electron shell with Hybrid Mode: local MySQL backend or remote WArsip server.",
+  "main": "main.js",
+  "author": "alifibn",
+  "license": "MIT",
+  "scripts": {
+    "start": "electron .",
+    "dev": "electron .",
+    "dist": "electron-builder --publish never",
+    "dist:mac": "electron-builder --mac --publish never",
+    "dist:win": "electron-builder --win --publish never"
+  },
+  "devDependencies": {
+    "electron": "45.8.2",
+    "electron-builder": "26.18.0"
+  }
+}

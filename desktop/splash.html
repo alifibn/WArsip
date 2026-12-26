@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="id">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:;" />
+    <title>WArsip</title>
+    <style>
+      :root {
+        --bg: #faf9f7;
+        --surface: #ffffff;
+        --line: #e5e2dc;
+        --ink: #1c1b18;
+        --muted: #6b6760;
+        --faint: #9a958c;
+        --accent: #2e564b;
+        --accent-deep: #1f3a34;
+        --accent-ink: #faf9f6;
+        --ring: rgba(46, 86, 75, 0.18);
+      }
+
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #111110;
+          --surface: #191917;
+          --line: #2a2926;
+          --ink: #f2f0eb;
+          --muted: #9a968e;
+          --faint: #726e67;
+          --accent: #2a5448;
+          --accent-deep: #1d2926;
+          --accent-ink: #f4f2ec;
+          --ring: rgba(42, 84, 72, 0.32);
+        }
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+      }
+
+      body {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 18px;
+        background: var(--bg);
+        color: var(--ink);
+        font-family: 'Lexend', system-ui, -apple-system, 'Segoe UI', sans-serif;
+        letter-spacing: -0.011em;
+        -webkit-font-smoothing: antialiased;
+        user-select: none;
+        -webkit-app-region: drag;
+      }
+
+      .mark {
+        display: grid;
+        place-items: center;
+        width: 76px;
+        height: 76px;
+        border-radius: 22px;
+        background: linear-gradient(135deg, var(--accent-deep) 0%, var(--accent) 100%);
+        box-shadow: 0 18px 40px -22px rgba(28, 27, 24, 0.6), 0 0 0 6px var(--ring);
+      }
+
+      .mark svg {
+        width: 46px;
+        height: 46px;
+      }
+
+      .brand {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 6px;
+      }
+
+      .brand h1 {
+        margin: 0;
+        font-size: 20px;
+        font-weight: 600;
+        letter-spacing: -0.02em;
+      }
+
+      .brand h1 span {
+        color: var(--accent);
+      }
+
+      .brand p {
+        margin: 0;
+        font-size: 10px;
+        text-transform: uppercase;
+        letter-spacing: 0.22em;
+        color: var(--faint);
+      }
+
+      .progress {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        font-size: 12px;
+        color: var(--muted);
+      }
+
+      .spinner {
+        width: 14px;
+        height: 14px;
+        border-radius: 50%;
+        border: 2px solid var(--line);
+        border-top-color: var(--accent);
+        animation: spin 0.9s linear infinite;
+      }
+
+      @keyframes spin {
+        to {
+          transform: rotate(360deg);
+        }
+      }
+
+      .version {
+        position: fixed;
+        bottom: 14px;
+        font-size: 10px;
+        letter-spacing: 0.12em;
+        text-transform: uppercase;
+        color: var(--faint);
+      }
+    </style>
+  </head>
+  <body>
+    <div class="mark" aria-hidden="true">
+      <svg viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <path
+          d="M14 20h9l4 18 4.5-18h6L42 38l4-18h6l-7 26h-7l-4-15-4 15h-7L14 20Z"
+          fill="#F4F1EA"
+        />
+        <rect x="14" y="48" width="36" height="3" rx="1.5" fill="#8FB3A4" />
+      </svg>
+    </div>
+
+    <div class="brand">
+      <h1>WArsip<span>.</span></h1>
+      <p>Archive Workspace</p>
+    </div>
+
+    <div class="progress">
+      <span class="spinner" aria-hidden="true"></span>
+      <span>Menyiapkan ruang arsip…</span>
+    </div>
+
+    <div class="version">Neutral Elegance</div>
+  </body>
+</html>

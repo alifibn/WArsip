@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="id">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>WArsip — Koneksi</title>
+    <link rel="stylesheet" href="setup.css" />
+  </head>
+  <body>
+    <main class="shell">
+      <header class="head">
+        <span class="mark" aria-hidden="true">
+          <svg viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <path d="M14 20h9l4 18 4.5-18h6L42 38l4-18h6l-7 26h-7l-4-15-4 15h-7L14 20Z" fill="#F4F1EA" />
+            <rect x="14" y="48" width="36" height="3" rx="1.5" fill="#8FB3A4" />
+          </svg>
+        </span>
+        <div class="head-text">
+          <h1>WArsip<span>.</span></h1>
+          <p>Pilih cara aplikasi terhubung ke arsip Anda</p>
+        </div>
+        <span class="pill" id="modePill">Mode Lokal</span>
+      </header>
+
+      <div class="notice" id="notice" role="alert" hidden></div>
+
+      <section class="modes" role="radiogroup" aria-label="Mode koneksi">
+        <button type="button" class="mode-card" id="modeLocal" role="radio" aria-checked="true">
+          <span class="mode-dot" aria-hidden="true"></span>
+          <span class="mode-body">
+            <span class="mode-title">Mode Lokal <em>Default</em></span>
+            <span class="mode-desc">Jalankan backend WArsip di komputer ini. Membutuhkan MySQL lokal.</span>
+          </span>
+        </button>
+        <button type="button" class="mode-card" id="modeRemote" role="radio" aria-checked="false">
+          <span class="mode-dot" aria-hidden="true"></span>
+          <span class="mode-body">
+            <span class="mode-title">Mode Server Remote</span>
+            <span class="mode-desc">Hubungkan ke server WArsip yang sudah berjalan di jaringan/cloud.</span>
+          </span>
+        </button>
+      </section>
+
+      <form id="form" autocomplete="off" novalidate>
+        <section class="panel" id="panelLocal">
+          <p class="section-label">Database MySQL</p>
+          <div class="grid grid-host">
+            <label class="field">
+              <span>Host</span>
+              <input id="dbHost" name="dbHost" type="text" placeholder="127.0.0.1" spellcheck="false" />
+            </label>
+            <label class="field">
+              <span>Port</span>
+              <input id="dbPort" name="dbPort" type="number" min="1" max="65535" placeholder="3306" />
+            </label>
+          </div>
+          <div class="grid grid-user">
+            <label class="field">
+              <span>User</span>
+              <input id="dbUser" name="dbUser" type="text" placeholder="root" spellcheck="false" />
+            </label>
+            <label class="field">
+              <span>Password</span>
+              <input id="dbPassword" name="dbPassword" type="password" placeholder="Kosongkan jika tanpa password" />
+            </label>
+          </div>
+          <label class="field">
+            <span>Nama Database</span>
+            <input id="dbName" name="dbName" type="text" placeholder="warsip" spellcheck="false" />
+            <small>Database dibuat otomatis bila belum ada. Tabel yang sudah ada tidak pernah dihapus.</small>
+          </label>
+
+          <p class="section-label">Akun Admin Awal</p>
+          <div class="grid grid-user">
+            <label class="field">
+              <span>Username</span>
+              <input id="adminUsername" name="adminUsername" type="text" placeholder="admin" spellcheck="false" />
+            </label>
+            <label class="field">
+              <span>Password</span>
+              <input id="adminPassword" name="adminPassword" type="password" placeholder="Minimal 8 karakter" />
+            </label>
+          </div>
+          <p class="hint">
+            Kredensial ini hanya dipakai saat tabel <code>users</code> masih kosong (bootstrap). Setelah itu, ubah
+            password dari halaman Akun di dalam aplikasi.
+          </p>
+        </section>
+
+        <section class="panel" id="panelRemote" hidden>
+          <p class="section-label">URL Server WArsip</p>
+          <label class="field">
+            <span>Alamat aplikasi</span>
+            <input
+              id="remoteUrl"
+              name="remoteUrl"
+              type="url"
+              placeholder="https://your-server.com/warsip"
+              spellcheck="false"
+              autocomplete="off"
+            />
+            <small>
+              Koneksi diuji lewat <code>GET {URL}/api/health</code> sebelum halaman login dimuat. Alamat disimpan
+              lokal di komputer ini.
+            </small>
+          </label>
+        </section>
+
+        <div class="status" id="status" data-kind="idle" role="status" aria-live="polite"></div>
+
+        <footer class="actions">
+          <button type="button" class="btn ghost" id="btnCancel">Batal</button>
+          <span class="spacer"></span>
+          <button type="button" class="btn secondary" id="btnTest">Tes Koneksi</button>
+          <button type="submit" class="btn primary" id="btnSave">Simpan &amp; Hubungkan</button>
+        </footer>
+      </form>
+
+      <p class="foot">
+        Konfigurasi tersimpan aman di folder data aplikasi (password dienkripsi dengan penyimpanan kunci sistem).
+      </p>
+    </main>
+
+    <script src="setup.js"></script>
+  </body>
+</html>

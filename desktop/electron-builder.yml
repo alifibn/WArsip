@@ -1,0 +1,97 @@
+# ============================================================
+#  WArsip Desktop — konfigurasi electron-builder
+#  Target: macOS (.dmg, arm64 + x64) & Windows (.exe NSIS)
+# ============================================================
+appId: com.warsip.desktop
+productName: WArsip
+copyright: Copyright © 2026 alifibn
+
+directories:
+  output: ../release
+  buildResources: build
+
+# Hanya file aplikasi Electron yang ikut ke dalam asar.
+# File sampah (docs/obsidian, .env, storage, auth_info*, .git, *.log) tidak pernah ikut.
+files:
+  - main.js
+  - preload.cjs
+  - splash.html
+  - setup.html
+  - setup.css
+  - setup.js
+  - error.html
+  - lib/**/*
+  - package.json
+  - "!**/*.map"
+  - "!**/*.log"
+
+# Resource tambahan di luar asar:
+#  - frontend hasil build desktop (dist-desktop, base '/')
+#  - backend Fastify + node_modules produksi
+#  - skema database MySQL
+extraResources:
+  - from: build/icon.png
+    to: icon.png
+  - from: ../frontend/dist-desktop
+    to: frontend
+  - from: ../backend/src
+    to: backend/src
+  - from: ../backend/package.json
+    to: backend/package.json
+  - from: ../backend/node_modules
+    to: backend/node_modules
+    filter:
+      - "**/*"
+      - "!**/*.map"
+      - "!**/.bin/**"
+      - "!**/*.md"
+  - from: ../database/schema.sql
+    to: database/schema.sql
+
+asar: true
+npmRebuild: false
+publish: null
+
+mac:
+  category: public.app-category.productivity
+  icon: build/icon.icns
+  identity: null
+  hardenedRuntime: false
+  target:
+    - target: dmg
+      arch:
+        - arm64
+        - x64
+  artifactName: WArsip-${version}-mac-${arch}.${ext}
+  extendInfo:
+    NSHumanReadableCopyright: Copyright © 2026 alifibn
+    CFBundleName: WArsip
+
+dmg:
+  title: WArsip ${version}
+  contents:
+    - x: 140
+      y: 200
+      type: file
+    - x: 400
+      y: 200
+      type: link
+      path: /Applications
+
+win:
+  icon: build/icon.ico
+  target:
+    - target: nsis
+      arch:
+        - x64
+
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: WArsip
+  uninstallDisplayName: WArsip
+  deleteAppDataOnUninstall: false
+  artifactName: WArsip-Setup-${version}.${ext}

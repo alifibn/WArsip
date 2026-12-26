@@ -46,6 +46,7 @@ This release focuses on **multi-user security**: separating Admin and Regular Us
 - [Dummy Data (Seeder)](#dummy-data-seeder)
 - [Project Structure](#project-structure)
 - [Production Deployment (Subpath)](#production-deployment-subpath)
+- [Desktop App (macOS & Windows)](#desktop-app-macos--windows)
 - [Security Notes](#security-notes)
 - [Contributing](#contributing)
 
@@ -499,6 +500,7 @@ WArsip/
 │   │   ├── scripts/verifyAccessControl.js    # RBAC, WA whitelist & multi-number test (npm run verify:access)
 │   │   ├── scripts/verifyWhatsappLidAccess.js  # bot access test for LID JID senders (npm run verify:wa-lid)
 │   │   ├── scripts/importBulkArchive.js      # bulk archive import from a JSON manifest (idempotent, --dry-run)
+│   │   ├── scripts/desktopDbInit.js          # desktop Local Mode: create database + apply schema.sql (idempotent)
 │   │   ├── plugins/auth.js      # JWT HttpOnly cookie + authenticate + requireAdmin
 │   │   ├── realtime/socket.js   # Socket.IO + handshake authentication
 │   │   ├── routes/              # auth, account, admin, companies, dashboard,
@@ -547,6 +549,20 @@ WArsip/
 │   ├── app/processors.py        # images · PDF (PyMuPDF) · OOXML · text · ZIP
 │   ├── requirements.txt
 │   └── .env.example
+├── desktop/                     # Electron desktop app (macOS .dmg + Windows .exe)
+│   ├── main.js                  # main process: windows, native menu, splash, IPC, hybrid mode
+│   ├── preload.cjs              # sandboxed contextBridge API (setup / error pages only)
+│   ├── lib/config.js            # userData/config.json + password encryption (safeStorage)
+│   ├── lib/localServer.js       # static frontend + /api & /socket.io proxy for Local Mode
+│   ├── lib/backend.js           # spawn bundled backend (Electron as Node) + health checks
+│   ├── lib/remote.js            # remote server URL validation (GET {url}/api/health)
+│   ├── setup.html · setup.css · setup.js   # connection mode chooser (Local MySQL / Remote Server)
+│   ├── splash.html · error.html # Neutral Elegance splash screen & offline screen
+│   ├── build/                   # icon.png (1024²) · icon.icns · icon.ico · icon.svg
+│   ├── electron-builder.yml     # dmg (arm64 + x64) + nsis targets, extraResources
+│   └── package.json
+├── .github/workflows/release-desktop.yml  # CI: build & publish .dmg/.exe on v* tags
+├── package.json                 # root helper scripts (desktop:dev · desktop:build:mac/win)
 ├── database/schema.sql          # full MySQL schema (12 tables, idempotent, no DROP)
 ├── storage/                     # (gitignored) physical archive + .thumbnails + .inbox
 ├── .gitignore
@@ -652,6 +668,53 @@ WArsip can also run under a **subpath** — a live example: **`https://ayalna.cl
    All migrations are **non-destructive**: no `DROP TABLE`, `TRUNCATE`, or dummy data seeder in production — companies, archive files, WhatsApp sessions, and chat history stay intact. Production `.env`, `storage/`, and `auth_info/` are never overwritten.
 
 > Operational deployment notes (server paths, which credentials are used, TLS certificates, troubleshooting) live separately in the operator's internal notes — they are not published in this repository.
+
+---
+
+## Desktop App (macOS & Windows)
+
+WArsip is also available as a native desktop app (Electron) for **macOS (`.dmg`)** and **Windows (`.exe` NSIS installer)**.
+
+### Download
+
+1. Open the **[GitHub Releases](https://github.com/alifibn/WArsip/releases)** page.
+2. Download the installer for your platform:
+   - macOS (Apple Silicon / Intel): `WArsip-<version>-mac-arm64.dmg` or `WArsip-<version>-mac-x64.dmg`
+   - Windows (x64): `WArsip-Setup-<version>.exe`
+3. Install like any other app. The builds are **not code-signed**, so:
+   - macOS: right-click the app → **Open** (or allow it in *System Settings → Privacy & Security*).
+   - Windows: on the SmartScreen prompt choose **More info → Run anyway**.
+
+The desktop app keeps the same **Neutral Elegance** look, **Lexend** typography, **Light & Dark Mode**, and responsive layout as the web version (default window `1280 × 800`, minimum `960 × 640`, resizable to full screen).
+
+### Hybrid Mode — two ways to connect
+
+On first launch (and anytime via the **Connection** menu → *Ganti Mode Koneksi…*) you choose how the app talks to WArsip:
+
+| Mode | What it does |
+|---|---|
+| **Local Mode** *(default)* | Runs the WArsip backend on your own computer. Fill in a short MySQL form (**Host, Port, User, Password, Database Name**) plus the initial admin account; the app creates the database (idempotent schema, never drops existing tables) and starts the bundled backend on `http://localhost:3333`. Storage, WhatsApp sessions, and logs are kept inside the app's `userData` folder. |
+| **Remote Server Mode** | Connect to a WArsip server that is already running. Enter the generic URL of your server (for example `https://your-server.com/warsip`); the app validates the connection via `GET {URL}/api/health` before loading the login page, and remembers the address for the next launch. |
+
+Notes:
+
+- Configuration lives in `userData/config.json` (`~/Library/Application Support/WArsip` on macOS, `%APPDATA%/WArsip` on Windows); passwords are encrypted with the OS keychain (Keychain / DPAPI) through Electron `safeStorage`.
+- The desktop window uses `contextIsolation: true`, `nodeIntegration: false`, and a sandboxed preload script. External links (`target="_blank"`) open in the system browser.
+- The Python microservice (thumbnails/metadata) is optional; Local Mode works without it.
+- The desktop build is completely separate from the web build: `frontend/` still builds to `dist/` with the production base path, and `backend/` is unchanged for browser deployments.
+
+### Build from source
+
+```bash
+# run the app locally (builds the desktop frontend, then starts Electron)
+npm run desktop:dev
+
+# build installers locally
+npm run desktop:build:mac    # → release/*.dmg
+npm run desktop:build:win    # → release/*.exe (run on Windows)
+```
+
+Releases are automated: pushing a version tag (`v1.0.0`, …) triggers `.github/workflows/release-desktop.yml`, which builds both platforms on `macos-latest` and `windows-latest` and uploads the `.dmg` / `.exe` installers to **GitHub Releases**.
 
 ---
 

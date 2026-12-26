@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <linearGradient id="warsip-bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#1F3A34" />
+      <stop offset="1" stop-color="#2E564B" />
+    </linearGradient>
+  </defs>
+  <rect x="100" y="100" width="824" height="824" rx="186" fill="url(#warsip-bg)" />
+  <g transform="translate(100 100) scale(12.875)">
+    <path d="M14 20h9l4 18 4.5-18h6L42 38l4-18h6l-7 26h-7l-4-15-4 15h-7L14 20Z" fill="#F4F1EA" />
+    <rect x="14" y="48" width="36" height="3" rx="1.5" fill="#8FB3A4" />
+  </g>
+</svg>

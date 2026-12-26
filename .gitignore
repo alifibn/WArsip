@@ -16,9 +16,15 @@ node_modules/
 
 # Build output
 dist/
+dist-desktop/
 build/
+release/
 coverage/
 *.tsbuildinfo
+
+# Desktop Electron — aset ikon (desktop/build) tetap di-commit
+!desktop/build/
+!desktop/build/**
 
 # Logs
 *.log

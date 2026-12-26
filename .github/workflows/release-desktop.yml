@@ -157,7 +157,11 @@ jobs:
           name: WArsip ${{ env.RELEASE_TAG }}
           token: ${{ secrets.GITHUB_TOKEN }}
           files: ${{ steps.collect.outputs.files }}
-          generate_release_notes: true
+          # Catatan rilis dibuat SEKALI oleh step "Ensure GitHub Release exists"
+          # (`gh release create --generate-notes`). Jangan set
+          # generate_release_notes di sini: bila Release sudah ada, GitHub akan
+          # menempelkan body lama ke catatan yang digenerate ulang (duplikat
+          # setiap job/OS menjalankan step ini).
           fail_on_unmatched_files: true
           overwrite_files: true
           make_latest: 'true'
